@@ -3350,3 +3350,22 @@ Native packages advance from 1.7.0 to 1.8.0, preserving MSI UpgradeCode and
 bundle identity; MSI validation and the notarization DMG path follow that version.
 Studio release notes are separate from Player store drafts. iOS version/signing
 and Player store distribution remain outside this Studio release operation.
+
+
+## 2026-11-29 — iOS PlayerのSwiftUI・並行処理警告の修正
+
+- 機種切替のキャンセルは、保留中の機種がある場合だけ状態を更新する。
+  SwiftUIが非表示の確認ダイアログを同期しても、同じnilの代入で更新通知を繰り返さない。
+- キーボード用UIViewのウィンドウ接続・フォーカス通知とキーキャンセル通知は、
+  メインキューの次の処理へ送る。フォーカスは通知時のウィンドウ状態から取得する。
+  SwiftUIのUIView更新中にPlayerHostのPublished値を同期更新せず、フォーカス喪失時のキー解除を維持する。
+- プログラム入出力のバックグラウンド処理には、ApplePlayerFacade本体の代わりに
+  ObjectIdentifierを渡す。メインスレッドへ戻った後、世代と現在のSessionの同一性を確認して処理する。
+  Sessionの操作は引き続きMainActor上で行う。
+- 検証はXcode 27.2・iOS 27.2の使い捨てSimulatorで実施。
+  外部入力関連8件とRAM設定・機種切替確認1件の計9件が成功。
+  UIView接続中の通知抑制、フォーカス喪失時のキー解除、キャンセル済み状態への重複通知抑制を確認した。
+  実機向け署名なしビルドも成功し、Sendable警告の解消を確認した。
+  利用者のXcodeでの再実行でも警告が消えたことを確認済み。
+- 既存のiosApp/test-simulator.shは、機種固有サフィックスを持つRuntime識別子の
+  バージョン解析で停止したため、今回のテストはXcodeから対象を指定して直接実行した。

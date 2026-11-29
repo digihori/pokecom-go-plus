@@ -210,19 +210,26 @@ final class KeyShieldView: UIView {
         super.didMoveToWindow()
         for token in tokens { NotificationCenter.default.removeObserver(token) }
         tokens.removeAll()
-        guard let window else { onFocus?(false); return }
-        onFocus?(window.isKeyWindow)
+        reportWindowFocus()
+        guard let window else { return }
         for name in [UIWindow.didBecomeKeyNotification, UIWindow.didResignKeyNotification] {
-            tokens.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
-                MainActor.assumeIsolated { self?.onFocus?(note.name == UIWindow.didBecomeKeyNotification) }
+            tokens.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reportWindowFocus() }
             })
         }
         if receiving { becomeFirstResponder() }
     }
+    private func reportWindowFocus() {
+        // Attaching/removing this view can happen inside SwiftUI's update transaction.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.onFocus?(self.window?.isKeyWindow ?? false)
+        }
+    }
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) { forwardUnmapped(presses, event, began: true) }
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) { forwardUnmapped(presses, event, began: false) }
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        onCancel?()
+        DispatchQueue.main.async { [weak self] in self?.onCancel?() }
         super.pressesCancelled(presses, with: event)
     }
     private func forwardUnmapped(_ presses: Set<UIPress>, _ event: UIPressesEvent?, began: Bool) {

@@ -1,4 +1,5 @@
 import GameController
+import Combine
 import AVFoundation
 import XCTest
 import UIKit
@@ -38,7 +39,14 @@ final class PlayerHostTests: XCTestCase {
         XCTAssertFalse(prepared.player.ramUnlocked)
         host.enterPlayer()
         XCTAssertEqual(host.pendingMachineId, "pc-1250")
+        var cancellationNotifications = 0
+        let cancellationObserver = host.objectWillChange.sink { cancellationNotifications += 1 }
         host.cancelMachineSelection()
+        XCTAssertNil(host.pendingMachineId)
+        XCTAssertEqual(cancellationNotifications, 1)
+        host.cancelMachineSelection()
+        XCTAssertEqual(cancellationNotifications, 1)
+        cancellationObserver.cancel()
         XCTAssertTrue(host.showHome)
         XCTAssertFalse(prepared.player.ramUnlocked)
         host.enterPlayer(); host.confirmMachineSelection()
@@ -1845,6 +1853,38 @@ final class PlayerExternalInputTests: XCTestCase {
         host.setActive(true); host.run(); frames.send(0)
         return (host, frames)
     }
+    func testKeyboardShieldDefersFocusPublicationUntilAfterViewAttachment() {
+        let input = IosPlayerInput()
+        let (host, _) = running(input)
+        input.keyEvent(code: 4, down: true)
+        XCTAssertEqual(host.pressedKeys, ["A"])
+        let initialEpoch = host.inputEpoch
+        let shield = KeyShieldView()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        let delivered = expectation(description: "Focus delivered after UIKit attachment")
+        var focusDelivered = false
+        shield.onFocus = { focused in
+            host.setInputFocus(focused)
+            if !focusDelivered {
+                focusDelivered = true
+                delivered.fulfill()
+            }
+        }
+
+        window.addSubview(shield)
+        XCTAssertFalse(focusDelivered)
+        XCTAssertTrue(host.inputFocused)
+        XCTAssertEqual(host.inputEpoch, initialEpoch)
+        XCTAssertEqual(host.pressedKeys, ["A"])
+
+        wait(for: [delivered], timeout: 2)
+        XCTAssertFalse(host.inputFocused)
+        XCTAssertEqual(host.inputEpoch, initialEpoch + 1)
+        XCTAssertTrue(host.pressedKeys.isEmpty)
+        shield.onFocus = nil
+        shield.removeFromSuperview()
+    }
+
     func testPhysicalShiftChordsRepeatCancellationAndFocusReturn() {
         let input = IosPlayerInput()
         let (host, frames) = running(input)

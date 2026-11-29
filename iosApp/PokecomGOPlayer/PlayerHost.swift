@@ -747,7 +747,11 @@ final class PlayerHost: ObservableObject {
         romStore = IosRomStore(root: romStore.root, machineId: id, write: romStore.write)
     }
 
-    func cancelMachineSelection() { pendingMachineId = nil }
+    func cancelMachineSelection() {
+        // SwiftUI may dismiss an already-hidden alert while updating the view.
+        guard pendingMachineId != nil else { return }
+        pendingMachineId = nil
+    }
 
     func confirmMachineSelection() {
         guard let id = pendingMachineId, !isBusy else { return }
@@ -842,6 +846,7 @@ final class PlayerHost: ObservableObject {
         programGeneration += 1
         let ticket = programGeneration, read = readProgram
         let machineId = source.machine.id
+        let sourceId = ObjectIdentifier(source)
         programBusy = true
         programIssue = nil
         programMessage = "読み込み・検証しています…"
@@ -852,7 +857,8 @@ final class PlayerHost: ObservableObject {
                 (name: file.name, parsed: AppleProgramCodec.shared.parseForMachine(bytes: file.bytes.kotlinBytes, basic: file.basic, machineId: machineId))
             }
             DispatchQueue.main.async {
-                guard let self, self.programGeneration == ticket, source === self.player else { return }
+                guard let self, self.programGeneration == ticket,
+                      let source = self.player, ObjectIdentifier(source) == sourceId else { return }
                 self.programBusy = false
                 switch parsed {
                 case .failure(let error): self.setProgramFailure(error)
@@ -906,6 +912,7 @@ final class PlayerHost: ObservableObject {
             bytes = Data(kotlin: content)
         }
         let write = writeProgram
+        let sourceId = ObjectIdentifier(source)
         programGeneration += 1
         let ticket = programGeneration
         programBusy = true
@@ -920,7 +927,8 @@ final class PlayerHost: ObservableObject {
                 return url
             }
             DispatchQueue.main.async {
-                guard let self, self.programGeneration == ticket, source === self.player else {
+                guard let self, self.programGeneration == ticket,
+                      let source = self.player, ObjectIdentifier(source) == sourceId else {
                     if case .success(let url) = output { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
                     return
                 }
