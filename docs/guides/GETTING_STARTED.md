@@ -3,6 +3,8 @@
 このガイドでは、Pokecom SC61 StudioのROM LibraryへROMを登録し、対応機種を起動して
 BASICプログラムを実行するまでを説明する。
 
+Android・iPhoneのPlayerには、PC-1245をROMなしで試せる体験モードがあります。Playerのホームで、PC-1245カードの「ROMなしで試す」を選びます。操作や制約は、[Androidヘルプ](PLAYER_HELP.md#pc-1245のromなし体験)・[iPhoneヘルプ](PLAYER_HELP_IOS.md#pc-1245のromなし体験)を参照してください。
+
 ## 最初に：旧Pokecom GOから移行するマシン語ファイル
 
 **旧Androidアプリ「Pokecom GO」のマシン語保存ファイルと、PGPの標準形式は異なります。**
