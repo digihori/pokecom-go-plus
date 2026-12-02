@@ -51,6 +51,7 @@ internal fun PlayerHomeScreen(
     onModelChange: (MachineId) -> Unit,
     ramUnlocked: Map<MachineId, Boolean>,
     onRamUnlockedChange: (MachineId, Boolean) -> Unit,
+    onOpenTrial: () -> Unit,
 ) {
     val machines = PlayerMachineCatalog.homeDefinitions
     val selectedMachineId = (state as? PlayerScreenState.Emulator)?.machineId
@@ -90,7 +91,8 @@ internal fun PlayerHomeScreen(
                     val model = PlayerMachineCatalog.selectedModel(machine.id, homeModels)
                     MachineCard(com.digihori.pgp.core.api.MachineCatalog.require(model),
                         entries?.find { it.machineId == machine.id }, entries != null,
-                        selectedMachineId, layout, importEnabled, onPlay, onImportRom, onModelChange, ramUnlocked, onRamUnlockedChange)
+                        selectedMachineId, layout, importEnabled, onPlay, onImportRom, onModelChange, ramUnlocked,
+                        onRamUnlockedChange, onOpenTrial.takeIf { machine.id.value == "pc-1245" })
                 }
                 if (state is PlayerScreenState.Failure) item(span = { GridItemSpan(maxLineSpan) }) {
                     Text("選択中のROMを復元できませんでした。ROM管理で確認するか、別の機種を選択してください。")
@@ -158,19 +160,21 @@ private fun MachineCard(
     onModelChange: (MachineId) -> Unit,
     ramUnlocked: Map<MachineId, Boolean>,
     onRamUnlockedChange: (MachineId, Boolean) -> Unit,
+    onOpenTrial: (() -> Unit)?,
 ) {
     val selected = activeMachine?.let(PlayerMachineCatalog::romId) == PlayerMachineCatalog.romId(machine.id)
     Surface(shape = RoundedCornerShape(12.dp), tonalElevation = if (selected) 5.dp else 2.dp) {
         if (layout == PlayerHomeLayout.TILES) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MachineSummary(machine, entry, loaded, activeMachine, onModelChange, ramUnlocked, onRamUnlockedChange)
-                MachineAction(machine.id, entry, loaded, importEnabled, onPlay, onImportRom, Modifier.fillMaxWidth())
+                MachineActions(machine.id, entry, loaded, importEnabled, onPlay, onImportRom, onOpenTrial, Modifier.fillMaxWidth())
             }
         } else {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f)) { MachineSummary(machine, entry, loaded, activeMachine, onModelChange, ramUnlocked, onRamUnlockedChange) }
-                MachineAction(machine.id, entry, loaded, importEnabled, onPlay, onImportRom)
+                MachineActions(machine.id, entry, loaded, importEnabled, onPlay, onImportRom, onOpenTrial,
+                    if (onOpenTrial != null) Modifier.width(IntrinsicSize.Max) else Modifier)
             }
         }
     }
@@ -217,6 +221,29 @@ private fun MachineSummary(machine: MachineDefinition, entry: PlayerRomEntry?, l
         entry?.installed == true -> "登録済み"
         else -> "ROM未登録"
     }, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun MachineActions(
+    id: MachineId,
+    entry: PlayerRomEntry?,
+    loaded: Boolean,
+    importEnabled: Boolean,
+    onPlay: (MachineId) -> Unit,
+    onImportRom: (MachineId) -> Unit,
+    onOpenTrial: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    if (onOpenTrial == null) {
+        MachineAction(id, entry, loaded, importEnabled, onPlay, onImportRom, modifier)
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            MachineAction(id, entry, loaded, importEnabled, onPlay, onImportRom, Modifier.fillMaxWidth())
+            OutlinedButton(onClick = onOpenTrial, enabled = importEnabled, modifier = Modifier.fillMaxWidth()) {
+                Text("ROMなしで試す")
+            }
+        }
+    }
 }
 
 @Composable

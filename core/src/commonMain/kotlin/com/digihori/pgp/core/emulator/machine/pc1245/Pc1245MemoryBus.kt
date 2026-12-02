@@ -8,15 +8,14 @@ import com.digihori.pgp.core.rom.RomSet
 /**
  * PC-1245 address space extracted from Pokecom GO's reference behavior.
  *
- * The input is a normalized ROM set. Legacy files and package I/O are handled before this boundary.
+ * Firmware-backed sessions supply a normalized ROM set.
  */
 internal class Pc1245MemoryBus(
-    romSet: RomSet,
-    private val display: Pc1245Display = Pc1245Display(),
+    private val display: Pc1245Display,
 ) : Sc61860Bus {
     private val memory: ByteArray = ByteArray(ADDRESS_SPACE_SIZE)
 
-    init {
+    constructor(romSet: RomSet, display: Pc1245Display = Pc1245Display()) : this(display) {
         require(romSet.machineId == Pc1245RomDefinition.MACHINE_ID) {
             "PC-1245 requires machine ID ${Pc1245RomDefinition.MACHINE_ID.value}"
         }
@@ -92,6 +91,7 @@ internal class Pc1245MemoryBus(
     internal companion object {
         const val ADDRESS_SPACE_SIZE: Int = 0x10000
         const val RAM_START: Int = 0x8000
+
 
         private const val BYTE_MASK: Int = 0xff
     }

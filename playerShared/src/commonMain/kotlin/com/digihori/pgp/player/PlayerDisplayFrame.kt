@@ -4,17 +4,25 @@ import com.digihori.pgp.core.api.DisplaySnapshot
 import com.digihori.pgp.core.api.DisplaySymbol
 
 /** Immutable LCD data prepared for a platform renderer. */
-public class PlayerDisplayFrame internal constructor(snapshot: DisplaySnapshot) {
-    public val characterColumns: Int = snapshot.characterColumns
-    public val characterWidth: Int = snapshot.characterWidth
-    public val dotRows: Int = snapshot.dotRows
-    public val characterRows: Int = snapshot.characterRows
-    public val interCharacterColumnGap: Int = snapshot.interCharacterColumnGap
-    public val interCharacterRowGap: Int = snapshot.interCharacterRowGap
-    public val symbols: List<DisplaySymbol> = snapshot.symbols.toList()
-    public val enabled: Boolean = snapshot.enabled
-    public val revision: Long = snapshot.revision
-    private val dots: ByteArray = snapshot.copyDots()
+public class PlayerDisplayFrame internal constructor(
+    public val characterColumns: Int,
+    public val characterWidth: Int,
+    public val dotRows: Int,
+    public val characterRows: Int,
+    public val interCharacterColumnGap: Int,
+    public val interCharacterRowGap: Int,
+    symbols: List<DisplaySymbol>,
+    public val enabled: Boolean,
+    public val revision: Long,
+    private val dots: ByteArray,
+) {
+    internal constructor(snapshot: DisplaySnapshot) : this(
+        snapshot.characterColumns, snapshot.characterWidth, snapshot.dotRows, snapshot.characterRows,
+        snapshot.interCharacterColumnGap, snapshot.interCharacterRowGap,
+        snapshot.symbols, snapshot.enabled, snapshot.revision, snapshot.copyDots(),
+    )
+
+    public val symbols: List<DisplaySymbol> = symbols.toList()
 
     public val dotColumns: Int get() = characterColumns * characterWidth
     public val logicalColumns: Int

@@ -15,6 +15,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import kotlin.math.min
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,6 +58,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,6 +90,7 @@ import com.digihori.pgp.core.api.MachineCatalog
 import com.digihori.pgp.core.api.DisplaySymbol
 import com.digihori.pgp.core.api.PocketKey
 import com.digihori.pgp.core.api.OperatingMode
+import com.digihori.pgp.player.Pc1245TrialSession
 import com.digihori.pgp.player.PlayerRomEntry
 import com.digihori.pgp.player.PlayerMachineCatalog
 import com.digihori.pgp.player.PlayerDisplayFrame
@@ -140,6 +144,10 @@ internal fun PlayerApp(
     onHomeModelChange: (MachineId) -> Unit = {},
     homeLayout: PlayerHomeLayout = PlayerHomeLayout.TILES,
     onHomeLayoutChange: (PlayerHomeLayout) -> Unit = {},
+    trialSession: Pc1245TrialSession? = null,
+    trialKeyboardRevision: Int = 0,
+    onOpenTrial: () -> Unit = {},
+    onCloseTrial: () -> Unit = {},
 ) {
     // Keep each home layout's position while the emulator replaces the home composition.
     val homeTileState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -152,10 +160,14 @@ internal fun PlayerApp(
                     .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars)),
                 contentAlignment = Alignment.Center,
             ) {
-                if (showHome) {
+                if (trialSession != null) {
+                    BackHandler(onBack = onCloseTrial)
+                    Pc1245TrialScreen(trialSession, trialKeyboardRevision, onCloseTrial)
+                } else if (showHome) {
                     PlayerHomeScreen(screenState, homeRomEntries, onPlay, onImportMachineRom, romImportEnabled,
                         homeLayout, onHomeLayoutChange,
-                        if (homeLayout == PlayerHomeLayout.TILES) homeTileState else homeListState, homeModels, onHomeModelChange, ramUnlocked, onRamUnlockedChange)
+                        if (homeLayout == PlayerHomeLayout.TILES) homeTileState else homeListState, homeModels, onHomeModelChange, ramUnlocked, onRamUnlockedChange,
+                        onOpenTrial = onOpenTrial)
                 } else when (screenState) {
                     PlayerScreenState.RomMissing -> RomMissingScreen(onImportRom, romImportEnabled)
                     PlayerScreenState.Loading -> LoadingScreen()
@@ -182,7 +194,7 @@ internal fun PlayerApp(
                         onHome = onHome,
                     )
                 }
-                if (showHome || screenState !is PlayerScreenState.Emulator) {
+                if (trialSession == null && (showHome || screenState !is PlayerScreenState.Emulator)) {
                     PlayerMenu(
                         runState = PlayerRunState.PAUSED,
                         presentationMode = PresentationMode.FULL_DEVICE,
@@ -442,24 +454,15 @@ private fun PlayerMenu(
             }
         }
         if (quickModes) {
-            Surface(
+            RunProButton(
+                operatingMode = operatingMode,
+                onClick = {
+                    onOperatingModeChange(if (operatingMode == OperatingMode.RUN)
+                        OperatingMode.PROGRAM else OperatingMode.RUN)
+                },
+                enabled = !expanded,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 64.dp),
-                shape = CircleShape,
-                color = Color(0xFF1B5E20),
-            ) {
-                TextButton(
-                    onClick = {
-                        onOperatingModeChange(if (operatingMode == OperatingMode.RUN)
-                            OperatingMode.PROGRAM else OperatingMode.RUN)
-                    },
-                    enabled = !expanded,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-                    modifier = Modifier.size(48.dp).focusProperties { canFocus = false }
-                        .semantics { contentDescription = "動作モード ${operatingMode.shortLabel()}、タップで${if (operatingMode == OperatingMode.RUN) "PRO" else "RUN"}へ切替" },
-                ) {
-                    Text(operatingMode.shortLabel(), color = Color.White, maxLines = 1)
-                }
-            }
+            )
         }
         IconButton(
             onClick = { expanded = true; onMenuVisibilityChange(true) },
@@ -542,6 +545,84 @@ private fun OperatingMode.shortLabel(): String = when (this) {
 }
 
 @Composable
+private fun RunProButton(
+    operatingMode: OperatingMode,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val label = operatingMode.shortLabel()
+    val next = if (operatingMode == OperatingMode.RUN) "PRO" else "RUN"
+    Surface(modifier = modifier, shape = CircleShape, color = Color(0xFF1B5E20)) {
+        TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            modifier = Modifier.size(48.dp).focusProperties { canFocus = false }
+                .semantics { contentDescription = "動作モード $label、タップで${next}へ切替" },
+        ) {
+            Text(label, color = Color.White, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun Pc1245TrialScreen(session: Pc1245TrialSession, keyboardRevision: Int, onClose: () -> Unit) {
+    var display by remember(session) { mutableStateOf(session.displayFrame()) }
+    LaunchedEffect(session, keyboardRevision) { display = session.displayFrame() }
+    LaunchedEffect(session, session.isExecuting) {
+        while (session.isExecuting) {
+            withFrameNanos {
+                if (session.advance()) display = session.displayFrame()
+            }
+        }
+    }
+    LaunchedEffect(session) {
+        var blinkTime = 0
+        while (true) {
+            delay(40)
+            withFrameNanos {
+                val repeated = session.advanceKeyRepeat(40)
+                blinkTime += 40
+                val blink = if (blinkTime >= 250) {
+                    blinkTime -= 250
+                    session.blinkCursor()
+                } else false
+                if (repeated || blink) display = session.displayFrame()
+            }
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxWidth().height(PlayerTitleBarHeight), tonalElevation = 3.dp) {
+            Row(
+                Modifier.fillMaxSize().padding(start = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("PC-1245 体験モード", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                RunProButton(session.operatingMode, onClick = {
+                    session.toggleOperatingMode()
+                    display = session.displayFrame()
+                })
+                TextButton(onClick = onClose) { Text("ホームへ戻る") }
+            }
+        }
+        SkinnedDevice(
+            skin = session.skin,
+            operatingMode = session.operatingMode,
+            presentationMode = PresentationMode.FULL_DEVICE,
+            displayFrame = display,
+            keyboard = session.keyboard,
+            onKeyPress = { owner, key ->
+                if (session.press(key.name, owner)) display = session.displayFrame()
+            },
+            onKeyRelease = session::release,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            lcdDescription = session.displayText,
+        )
+    }
+}
+
+@Composable
 private fun SkinnedDevice(
     skin: SkinDefinition,
     operatingMode: OperatingMode,
@@ -551,6 +632,7 @@ private fun SkinnedDevice(
     onKeyPress: (String, PocketKey) -> Unit,
     onKeyRelease: (String) -> Unit,
     modifier: Modifier = Modifier,
+    lcdDescription: String? = null,
 ) {
     val source = when (presentationMode) {
         PresentationMode.FULL_DEVICE -> skin.fullDeviceRegion
@@ -651,6 +733,7 @@ private fun SkinnedDevice(
             LcdDisplay(
                 frame = displayFrame,
                 compact = true,
+                description = lcdDescription?.let { "LCD: $it" },
                 modifier = Modifier
                     .offset(
                         x = placement.screenX(lcd.x).dp,
@@ -849,8 +932,9 @@ private fun LcdDisplay(
     frame: PlayerDisplayFrame,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    description: String? = null,
 ) {
-    val lcdDescription = stringResource(R.string.lcd_content_description)
+    val lcdDescription = description ?: stringResource(R.string.lcd_content_description)
     Surface(
         color = Color(0xFF263238),
         modifier = modifier,

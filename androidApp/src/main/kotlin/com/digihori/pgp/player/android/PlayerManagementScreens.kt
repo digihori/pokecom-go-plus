@@ -137,16 +137,17 @@ private fun InformationDocument(text: String) {
     text.split(Regex("\\n\\s*\\n")).forEach { paragraph ->
         val block = paragraph.trim()
         if (block.isNotEmpty()) {
-            val heading = block.lineSequence().count() == 1
-            val style = when {
-                heading && block.startsWith("## ") -> MaterialTheme.typography.titleLarge
-                heading && block.startsWith("# ") -> MaterialTheme.typography.headlineSmall
+            val heading = if ('\n' !in block) Regex("^(#{1,3}) (.+)$").matchEntire(block) else null
+            val style = when (heading?.groupValues?.get(1)) {
+                "#" -> MaterialTheme.typography.headlineSmall
+                "##" -> MaterialTheme.typography.titleLarge
+                "###" -> MaterialTheme.typography.titleMedium
                 else -> MaterialTheme.typography.bodyLarge
             }
             Text(
-                text = if (heading) block.removePrefix("## ").removePrefix("# ") else block,
-                style = if (heading && block.startsWith("#")) style.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else style,
-                color = if (heading && block.startsWith("#")) MaterialTheme.colorScheme.primary
+                text = heading?.groupValues?.get(2) ?: block,
+                style = if (heading != null) style.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) else style,
+                color = if (heading != null) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth(),
             )

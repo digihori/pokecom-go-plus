@@ -105,3 +105,24 @@ private fun defaultPhysicalPocketKey(code: Int): PocketKey? = when (code) {
     KeyEvent.KEYCODE_SEMICOLON -> PocketKey.SEMICOLON
     else -> null
 }
+
+
+/** Uses the host keyboard layout for printable characters. */
+internal fun trialKeyboardInput(event: KeyEvent): String? {
+    if (!event.isFromSource(InputDevice.SOURCE_KEYBOARD) ||
+        event.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+        event.isCtrlPressed || event.isAltPressed || event.isMetaPressed ||
+        (event.action != KeyEvent.ACTION_DOWN && event.action != KeyEvent.ACTION_UP)
+    ) return null
+    return when (event.keyCode) {
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "\n"
+        KeyEvent.KEYCODE_DEL -> "\b"
+        KeyEvent.KEYCODE_FORWARD_DEL -> "\u007f"
+        KeyEvent.KEYCODE_DPAD_LEFT -> "\u001c"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "\u001d"
+        KeyEvent.KEYCODE_DPAD_UP -> "\u001e"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "\u001f"
+        KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BREAK -> "\u001b"
+        else -> event.unicodeChar.takeIf { it in 0x20..0xffff }?.toChar()?.toString()
+    }
+}

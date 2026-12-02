@@ -199,9 +199,24 @@ struct PhysicalKeyboardShield: UIViewRepresentable {
         else if !view.receiving && view.isFirstResponder { view.resignFirstResponder() }
     }
 }
-final class KeyShieldView: UIView {
+class KeyShieldView: UIView {
     var receiving = false
+    var onPhysicalKey: ((UIKey, Bool) -> Bool)?
     var mappedKey: (Int32) -> String? = { AppleInputCatalog.shared.keyForCode(code: $0) }
+    var onKeyCommand: ((String) -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        guard receiving, onKeyCommand != nil else { return super.keyCommands }
+        let enter = UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(deliverKeyCommand(_:)))
+        let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(deliverKeyCommand(_:)))
+        for command in [enter, escape] { command.wantsPriorityOverSystemBehavior = true }
+        return [enter, escape]
+    }
+
+    @objc private func deliverKeyCommand(_ command: UIKeyCommand) {
+        if receiving, let input = command.input { onKeyCommand?(input) }
+    }
+
     var onFocus: ((Bool) -> Void)?
     var onCancel: (() -> Void)?
     private var tokens: [NSObjectProtocol] = []
@@ -234,13 +249,32 @@ final class KeyShieldView: UIView {
     }
     private func forwardUnmapped(_ presses: Set<UIPress>, _ event: UIPressesEvent?, began: Bool) {
         let unmapped = Set(presses.filter { press in
-            guard receiving, let key = press.key, key.modifierFlags.intersection([.command, .alternate]).isEmpty else { return true }
+            guard receiving, let key = press.key else { return true }
+            if !began, let onPhysicalKey { return !onPhysicalKey(key, false) }
+            guard key.modifierFlags.intersection([.command, .alternate]).isEmpty else { return true }
+            if let onPhysicalKey { return !onPhysicalKey(key, true) }
             return mappedKey(Int32(key.keyCode.rawValue)) == nil
         })
         guard !unmapped.isEmpty else { return }
         if began { super.pressesBegan(unmapped, with: event) } else { super.pressesEnded(unmapped, with: event) }
     }
     deinit { for token in tokens { NotificationCenter.default.removeObserver(token) } }
+}
+
+/// Accepts UIKit text-input commands without showing an on-screen keyboard.
+final class TrialKeyCaptureView: KeyShieldView, UIKeyInput {
+    private let emptyInputView = UIView(frame: .zero)
+    override var inputView: UIView? { emptyInputView }
+    var hasText: Bool { true }
+
+    func insertText(_ text: String) {
+        guard receiving else { return }
+        for character in text { onKeyCommand?(String(character)) }
+    }
+
+    func deleteBackward() {
+        if receiving { onKeyCommand?("\u{8}") }
+    }
 }
 
 /// Native menu lifecycle, including dismissal without an action, gates external input exactly once.

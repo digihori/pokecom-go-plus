@@ -6,6 +6,122 @@ final class PlayerSmokeTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testPc1245TrialPrintsHelloWithScreenKeys() {
+        let app = launchProbe("--navigation-probe", home: true)
+        let trial = app.buttons["pc1245Trial"]
+        XCTAssertTrue(trial.waitForExistence(timeout: 10))
+        trial.tap()
+        let lcd = app.staticTexts["lcd"]
+        XCTAssertTrue(lcd.waitForExistence(timeout: 10))
+        for key in ["P", "R", "I", "N", "T", "SPACE", "SHIFT", "W",
+                    "H", "E", "L", "L", "O", "SHIFT", "W", "ENTER"] {
+            app.buttons["key_" + key].tap()
+        }
+        XCTAssertEqual(lcd.value as? String, "HELLO")
+        app.buttons["ホームへ戻る"].tap()
+        XCTAssertTrue(trial.waitForExistence(timeout: 10))
+        trial.tap()
+        XCTAssertNotEqual(lcd.value as? String, "HELLO")
+    }
+
+    func testPc1245TrialAcceptsExternalKeyboard() {
+        let app = launchProbe("--navigation-probe", home: true)
+        app.buttons["pc1245Trial"].tap()
+        let lcd = app.staticTexts["lcd"]
+        XCTAssertTrue(lcd.waitForExistence(timeout: 10))
+        for key in ["p", "r", "i", "n", "t", " "] { app.typeKey(key, modifierFlags: []) }
+        app.typeKey("'", modifierFlags: .shift)
+        for key in ["h", "i"] { app.typeKey(key, modifierFlags: []) }
+        app.typeKey("'", modifierFlags: .shift)
+        XCTAssertEqual(lcd.value as? String, "PRINT \"HI\"")
+        app.buttons["key_ENTER"].tap()
+        XCTAssertEqual(lcd.value as? String, "HI")
+    }
+
+    func testPc1245TrialRepeatsHeldScreenKeys() {
+        let app = launchProbe("--navigation-probe", home: true)
+        app.buttons["pc1245Trial"].tap()
+        let key = app.buttons["key_NUM_1"]
+        let lcd = app.staticTexts["lcd"]
+        XCTAssertTrue(key.waitForExistence(timeout: 10))
+        key.press(forDuration: 0.85)
+        let text = lcd.value as? String ?? ""
+        XCTAssertGreaterThanOrEqual(text.count, 2)
+        XCTAssertTrue(text.allSatisfy { $0 == "1" })
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", text), object: lcd)
+        changed.isInverted = true
+        XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 0.4), .completed)
+    }
+
+    func testPc1245TrialEditsInProAndExecutesInRun() {
+        let app = launchProbe("--navigation-probe", home: true)
+        app.buttons["pc1245Trial"].tap()
+        let mode = app.buttons["trialOperatingMode"]
+        let home = app.buttons["ホームへ戻る"]
+        let lcd = app.staticTexts["lcd"]
+        XCTAssertTrue(mode.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.exists)
+        XCTAssertLessThan(mode.frame.maxX, home.frame.minX)
+        XCTAssertEqual(mode.label, "RUN")
+        mode.tap()
+        XCTAssertEqual(mode.label, "PRO")
+
+        func enter(_ keys: [String]) {
+            for key in keys { app.buttons["key_" + key].tap() }
+            app.buttons["key_ENTER"].tap()
+        }
+        enter(["NUM_1", "NUM_0", "I", "N", "P", "U", "T", "SPACE", "A"])
+        enter(["NUM_2", "NUM_0", "P", "R", "I", "N", "T", "SPACE", "A"])
+        enter(["L", "I", "S", "T"])
+        XCTAssertEqual(lcd.value as? String, "10:INPUT A")
+        app.buttons["key_DOWN"].tap()
+        XCTAssertEqual(lcd.value as? String, "20:PRINT A")
+        mode.tap()
+        XCTAssertEqual(mode.label, "RUN")
+        enter(["R", "U", "N"])
+        let waiting = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "?"), object: lcd)
+        XCTAssertEqual(XCTWaiter.wait(for: [waiting], timeout: 5), .completed)
+        enter(["NUM_9"])
+        let printed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "9"), object: lcd)
+        XCTAssertEqual(XCTWaiter.wait(for: [printed], timeout: 5), .completed)
+    }
+
+    func testPc1245TrialCallReturnsAndBreakStopsLoop() {
+        let app = launchProbe("--navigation-probe", home: true)
+        app.buttons["pc1245Trial"].tap()
+        let lcd = app.staticTexts["lcd"]
+        XCTAssertTrue(lcd.waitForExistence(timeout: 10))
+
+        func command(_ text: String) {
+            let shifted: [Character: String] = ["&": "Y", ",": "O", "(": "NUM_1", ")": "NUM_2"]
+            for character in text {
+                if let key = shifted[character] {
+                    app.buttons["key_SHIFT"].tap()
+                    app.buttons["key_" + key].tap()
+                } else {
+                    let key = character.isNumber ? "NUM_" + String(character) : String(character)
+                    app.buttons["key_" + key].tap()
+                }
+            }
+            app.buttons["key_ENTER"].tap()
+        }
+
+        command("POKE&C500,55") // RTN
+        command("CALL&C500")
+        XCTAssertTrue(lcd.waitForExistence(timeout: 5))
+        let returned = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", ">"), object: lcd)
+        XCTAssertEqual(XCTWaiter.wait(for: [returned], timeout: 5), .completed)
+        command("PRINTPEEK(&C500)")
+        XCTAssertEqual(lcd.value as? String, "55")
+
+        command("POKE&C500,45") // JRM -1
+        command("POKE&C501,1")
+        command("CALL&C500")
+        XCTAssertEqual(lcd.value as? String, "RUNNING")
+        app.buttons["key_BREAK"].tap()
+        XCTAssertEqual(lcd.value as? String, "BREAK")
+    }
+
     func testProgramSaveDisablesEmptyBasicAndAllowsSingleByteDump() {
         let app = launchProbe("--navigation-probe", home: true)
         app.buttons["playPC1245"].tap()
@@ -91,6 +207,8 @@ final class PlayerSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
+        let card = app.descendants(matching: .any)["machineCard-pc-1245"].firstMatch
+        XCTAssertTrue(card.buttons["pc1245Trial"].exists)
         expectOrientation(app, portrait: true)
         XCTAssertEqual(app.buttons["homeLayout-tiles"].value as? String, "選択中")
         let first = app.buttons["playPC1245"], second = app.buttons["play-pc-1251"]
@@ -98,6 +216,7 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertLessThan(first.frame.minX, second.frame.minX)
         attachScreen("Home portrait tiles")
         app.buttons["homeLayout-list"].tap()
+        XCTAssertTrue(card.buttons["pc1245Trial"].exists)
         XCTAssertEqual(first.frame.minX, second.frame.minX, accuracy: 2)
         XCTAssertLessThan(first.frame.maxY, second.frame.minY)
         attachScreen("Home portrait list")
@@ -170,6 +289,7 @@ final class PlayerSmokeTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["homeSetupGuide"].isHittable)
         for _ in 0..<3 {
             openRomManagement(app)
             app.buttons["閉じる"].tap()
@@ -178,6 +298,9 @@ final class PlayerSmokeTests: XCTestCase {
         attachScreen("Home menu after ROM management dark")
         app.buttons["homeMenu"].tap(); app.buttons["ヘルプ・情報"].tap(); app.buttons["Playerとは"].tap()
         expectOrientation(app, portrait: true)
+        let guide = app.descendants(matching: .any)["helpSetupGuide"]
+        XCTAssertTrue(guide.waitForExistence(timeout: 10))
+        XCTAssertTrue(guide.isHittable)
         app.buttons["戻る"].tap()
     }
 

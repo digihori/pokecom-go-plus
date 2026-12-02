@@ -761,11 +761,15 @@ internal class Sc61860Cpu(
         return Sc61860StepResult(cycles = 2)
     }
 
+    internal fun enterSubroutine(destination: Int, returnAddress: Int) {
+        pushReturnAddress(returnAddress)
+        state.programCounter = destination
+    }
+
     private fun callAbsolute(): Sc61860StepResult {
         val destination = readWord(state.programCounter)
         val returnAddress = add16(state.programCounter, 2)
-        pushReturnAddress(returnAddress)
-        state.programCounter = destination
+        enterSubroutine(destination, returnAddress)
         return Sc61860StepResult(cycles = 8)
     }
 

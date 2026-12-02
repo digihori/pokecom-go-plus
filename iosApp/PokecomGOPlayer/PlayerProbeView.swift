@@ -6,13 +6,15 @@ import UniformTypeIdentifiers
 struct PlayerProbeView: View {
     @ObservedObject var host: PlayerHost
     var updateOrientation: (Bool) -> Void = { _ in }
+    @State private var trial: Pc1245TrialSession?
     @State private var information: String?
     @State private var playbackPanel: String?
     @State private var controllerPanel = false
     @State private var homeScrollPositions: [PlayerHomeLayout: String] = [:]
     var body: some View {
         Group {
-            if host.showHome { home }
+            if let trial { Pc1245TrialView(session: trial) { self.trial = nil } }
+            else if host.showHome { home }
             else { player }
         }
         .sheet(isPresented: Binding(get: { host.romPanelOpen }, set: { if !$0 { host.closeRomPanel() } })) { RomLibraryPanel(host: host) }
@@ -61,6 +63,7 @@ struct PlayerProbeView: View {
                 get: { homeScrollPositions[host.homeLayout] },
                 set: { if host.showHome { homeScrollPositions[host.homeLayout] = $0 } })) {
                 VStack(alignment: .leading, spacing: 20) {
+                    PlayerSetupGuide(accessibilityID: "homeSetupGuide")
                     HStack {
                         Text("機種を選択").font(.headline)
                         Spacer()
@@ -105,8 +108,8 @@ struct PlayerProbeView: View {
     }
 
     private var machineScreenVisible: Bool {
-        !host.showHome && !host.romPanelOpen && (!host.programPanelOpen || (host.programSaving && !host.programSaveBasic)) &&
-            information == nil && playbackPanel == nil && !controllerPanel
+        trial != nil || (!host.showHome && !host.romPanelOpen && (!host.programPanelOpen || (host.programSaving && !host.programSaveBasic)) &&
+            information == nil && playbackPanel == nil && !controllerPanel)
     }
 
     @ViewBuilder private func machineCard(_ series: AppleMachineInfo) -> some View {
@@ -115,12 +118,12 @@ struct PlayerProbeView: View {
             if host.homeLayout == .tiles {
                 VStack(alignment: .leading, spacing: 12) {
                     machineSummary(series)
-                    machineAction(series, model: model).frame(maxWidth: .infinity, alignment: .leading)
+                    machineActions(series, model: model, alignment: .leading).frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 HStack(spacing: 16) {
                     machineSummary(series).frame(maxWidth: .infinity, alignment: .leading)
-                    machineAction(series, model: model)
+                    machineActions(series, model: model, alignment: .trailing)
                 }
             }
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -155,6 +158,17 @@ struct PlayerProbeView: View {
         }
     }
 
+    private func machineActions(_ series: AppleMachineInfo, model: String, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 4) {
+            machineAction(series, model: model)
+            if series.id == "pc-1245" {
+                Button("ROMなしで試す") { trial = Pc1245TrialSession() }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("pc1245Trial")
+            }
+        }
+    }
+
     @ViewBuilder private func machineAction(_ series: AppleMachineInfo, model: String) -> some View {
         if host.hasRom(series.id) || (host.isRunningSeries(series.id) && host.machine.id == model) {
             Button("プレイ") { host.playMachine(model) }.buttonStyle(.borderedProminent)
@@ -177,10 +191,7 @@ struct PlayerProbeView: View {
                         .disabled(host.status.runState == "FAULTED")
                     Spacer(minLength: 0)
                     if host.showsRunProToggle {
-                    Button(host.modeToggleLabel) {
-                        host.toggleOperatingMode()
-                    }.frame(minWidth: 44, minHeight: 44).background(Color(red: 0.1, green: 0.37, blue: 0.13))
-                        .clipShape(Circle()).accessibilityIdentifier("pro")
+                        RunProButton(label: host.modeToggleLabel, accessibilityID: "pro", action: host.toggleOperatingMode)
                     }
                     PlayerNativeMenu(host: host).frame(width: 44, height: 44)
                 }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).frame(minHeight: 52)
@@ -453,6 +464,21 @@ private extension ProgramIssue {
     }
 }
 
+private struct PlayerSetupGuide: View {
+    let accessibilityID: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("ROMは同梱していません。準備・登録の手順はこちら。")
+                .font(.callout)
+            Link("はじめに・ROMの準備方法 / Setup guide（外部）",
+                 destination: URL(string: "https://digihori.github.io/pokecom-go-plus/player/")!)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier(accessibilityID)
+        }
+    }
+}
+
 private struct InformationPanel: View {
     let title: String
     private var versionLabel: String {
@@ -473,6 +499,9 @@ private struct InformationPanel: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if title == "Playerとは" {
+                        PlayerSetupGuide(accessibilityID: "helpSetupGuide")
+                    }
                     if title == "バージョン・ライセンス" {
                         Text(versionLabel)
                     }
@@ -571,6 +600,140 @@ private struct RememberingHomeScrollView<Content: View>: View {
     }
 }
 
+private struct RunProButton: View {
+    let label: String
+    let accessibilityID: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(label, action: action)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(Color(red: 0.1, green: 0.37, blue: 0.13))
+            .clipShape(Circle())
+            .accessibilityIdentifier(accessibilityID)
+    }
+}
+
+private struct Pc1245TrialView: View {
+    let session: Pc1245TrialSession
+    @State private var lcd: PlayerDisplayFrame?
+    @Environment(\.scenePhase) private var scenePhase
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text("PC-1245 体験モード").font(.headline)
+                Spacer()
+                RunProButton(label: session.operatingMode == .program ? "PRO" : "RUN", accessibilityID: "trialOperatingMode") {
+                    session.toggleOperatingMode()
+                    lcd = session.displayFrame()
+                }
+                Button("ホームへ戻る", action: onClose).frame(minHeight: 44)
+            }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).frame(minHeight: 52)
+            Pc1245TrialSkinSurface(session: session, lcd: lcd ?? session.displayFrame(),
+                                   active: scenePhase == .active) { lcd = session.displayFrame() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(TrialKeyboardShield(session: session, active: scenePhase == .active) {
+            lcd = session.displayFrame()
+        }.frame(width: 1, height: 1))
+        .background(Color.black.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .statusBarHidden()
+        .task(id: scenePhase == .active && session.isExecuting) {
+            while scenePhase == .active && session.isExecuting && !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 16_666_667) }
+                catch { return }
+                if session.advance() { lcd = session.displayFrame() }
+            }
+        }
+        .task(id: scenePhase == .active) {
+            guard scenePhase == .active else {
+                session.releaseAllKeys()
+                return
+            }
+            var blinkTime = 0
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 40_000_000) }
+                catch { return }
+                let repeated = session.advanceKeyRepeat(elapsedMilliseconds: 40)
+                blinkTime += 40
+                var blink = false
+                if blinkTime >= 250 {
+                    blinkTime -= 250
+                    blink = session.blinkCursor()
+                }
+                if repeated || blink { lcd = session.displayFrame() }
+            }
+        }
+    }
+}
+
+private struct TrialKeyboardShield: UIViewRepresentable {
+    let session: Pc1245TrialSession
+    let active: Bool
+    let refresh: () -> Void
+
+    func makeUIView(context: Context) -> TrialKeyCaptureView { TrialKeyCaptureView() }
+
+    func updateUIView(_ view: TrialKeyCaptureView, context: Context) {
+        view.receiving = active
+        view.onKeyCommand = { input in
+            let text = input == UIKeyCommand.inputEscape ? "\u{1b}" : input
+            if session.physicalInput(text: text, down: true) { refresh() }
+        }
+        view.onCancel = { session.cancelPhysicalKeys() }
+        view.onFocus = { focused in if !focused { session.cancelPhysicalKeys() } }
+        view.onPhysicalKey = { key, down in
+            guard !down || !key.modifierFlags.contains(.control) else { return false }
+            let text: String
+            switch key.keyCode.rawValue {
+            case 40, 88, 158: text = "\n" // Return, keypad Enter, extended Return
+            case 42: text = "\u{8}"   // Backspace
+            case 76: text = "\u{7f}"  // Delete
+            case 80: text = "\u{1c}"  // Left
+            case 79: text = "\u{1d}"  // Right
+            case 82: text = "\u{1e}"  // Up
+            case 81: text = "\u{1f}"  // Down
+            case 41, 72: text = "\u{1b}" // Escape, Pause
+            default: text = key.characters
+            }
+            let owner = "physical:\(key.keyCode.rawValue)"
+            guard session.physicalKey(text: text, owner: owner, down: down) else { return false }
+            if down { refresh() }
+            return true
+        }
+        if active && view.window != nil && !view.isFirstResponder { view.becomeFirstResponder() }
+        else if !active && view.isFirstResponder { view.resignFirstResponder() }
+    }
+}
+
+private struct Pc1245TrialSkinSurface: UIViewRepresentable {
+    let session: Pc1245TrialSession
+    let lcd: PlayerDisplayFrame
+    let active: Bool
+    let refresh: () -> Void
+
+    func makeUIView(context: Context) -> PlayerSkinView {
+        PlayerSkinView(skin: session.skin, machine: AppleMachineCatalog.shared.find(id: "pc-1245")!)
+    }
+
+    func updateUIView(_ view: PlayerSkinView, context: Context) {
+        view.router.onPress = { key, owner in
+            guard session.press(keyName: key, owner: owner) else { return false }
+            refresh()
+            return true
+        }
+        view.router.onRelease = { owner in session.release(owner: owner) }
+        if !active { view.router.cancel() }
+        view.update(lcd: lcd, mode: .fullDevice, operatingMode: session.operatingMode == .program ? "PRO" : "RUN",
+                    pressedKeys: [], inputEpoch: 0, active: active, lcdText: session.displayText)
+    }
+
+    static func dismantleUIView(_ view: PlayerSkinView, coordinator: ()) { view.router.cancel() }
+}
+
 private struct PlayerSkinSurface: UIViewRepresentable {
     @ObservedObject var host: PlayerHost
     let skin: SkinDefinition
@@ -664,6 +827,8 @@ final class PlayerSkinView: UIView {
     private var touchOwners: [ObjectIdentifier: String] = [:]
     private var highlights: [String: CAShapeLayer] = [:]
     private var keyElements: [String: SkinKeyAccessibility] = [:]
+    private var displayElement: UIAccessibilityElement?
+    private var lcdText: String?
     private var modeElement: UIAccessibilityElement?
     private var symbolElements: [String: UIAccessibilityElement] = [:]
     private var layoutSize = CGSize.zero
@@ -692,7 +857,7 @@ final class PlayerSkinView: UIView {
     required init?(coder: NSCoder) { fatalError("Use init(skin:)") }
 
     func update(lcd: PlayerDisplayFrame, mode: PgpPlayer.PresentationMode, operatingMode: String,
-                pressedKeys: Set<String>, inputEpoch: Int, active: Bool) {
+                pressedKeys: Set<String>, inputEpoch: Int, active: Bool, lcdText: String? = nil) {
         let changedMode = self.mode != mode
         if self.inputEpoch != inputEpoch {
             router.discard()
@@ -700,6 +865,7 @@ final class PlayerSkinView: UIView {
             self.inputEpoch = inputEpoch
         }
         self.lcd = lcd
+        self.lcdText = lcdText
         self.operatingMode = operatingMode
         self.pressedKeys = pressedKeys
         self.mode = mode
@@ -866,6 +1032,7 @@ final class PlayerSkinView: UIView {
         display.accessibilityLabel = "\(machine.displayName) \(machine.characterColumns)桁×\(machine.characterRows)行LCD"
         display.accessibilityIdentifier = "lcd"
         display.accessibilityFrameInContainerSpace = screenRect(skin.lcdContentRegion)
+        displayElement = display
         elements.append(display)
         for region in skin.statusRegions {
             let element = UIAccessibilityElement(accessibilityContainer: self)
@@ -906,6 +1073,7 @@ final class PlayerSkinView: UIView {
     }
 
     private func updateAccessibilityValues() {
+        displayElement?.accessibilityValue = lcdText
         modeElement?.accessibilityLabel = operatingMode
         for key in skin.keyRegions {
             guard let element = keyElements[key.id] else { continue }

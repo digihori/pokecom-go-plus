@@ -42,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.digihori.pgp.core.api.PocketKey
 import com.digihori.pgp.core.api.OperatingMode
+import com.digihori.pgp.player.Pc1245TrialSession
 import com.digihori.pgp.player.PlayerExecutionSpeed
 import com.digihori.pgp.player.android.audio.AndroidPlayerAudio
 import com.digihori.pgp.player.PlayerDisplayFrame
@@ -75,6 +76,8 @@ open class MainActivity : ComponentActivity() {
     private var homeLayout by mutableStateOf(PlayerHomeLayout.TILES)
     private val homePreferences by lazy { getSharedPreferences("player-home", MODE_PRIVATE) }
     private var showHome by mutableStateOf(true)
+    private var trialSession by mutableStateOf<Pc1245TrialSession?>(null)
+    private var trialKeyboardRevision by mutableStateOf(0)
     private var showPlayerMenu by mutableStateOf(false)
     private var showControllerSettings by mutableStateOf(false)
     private var playbackSettings: String? by mutableStateOf(null)
@@ -135,7 +138,7 @@ open class MainActivity : ComponentActivity() {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
         playerVersion = "${packageInfo.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageInfo)})"
         setContent {
-            val allowRotation = showHome || showControllerSettings || playbackSettings != null ||
+            val allowRotation = (showHome && trialSession == null) || showControllerSettings || playbackSettings != null ||
                 informationSection != null || romManager.state != null
             LaunchedEffect(allowRotation) {
                 requestedOrientation = if (allowRotation)
@@ -167,6 +170,10 @@ open class MainActivity : ComponentActivity() {
                 PlayerApp(
                     screenState = screenState,
                     showHome = showHome,
+                    trialSession = trialSession,
+                    trialKeyboardRevision = trialKeyboardRevision,
+                    onOpenTrial = { trialSession = Pc1245TrialSession() },
+                    onCloseTrial = { trialSession = null },
                     homeLayout = homeLayout,
                     homeModels = homeModels,
                     ramUnlocked = ramUnlocked,
@@ -298,6 +305,15 @@ open class MainActivity : ComponentActivity() {
             windowHasFocus = actualFocus
             if (!actualFocus) releaseAllKeys()
             updateGamepadContext()
+        }
+        trialSession?.let { trial ->
+            if (!hostResumed || !actualFocus) return false
+            val input = trialKeyboardInput(event) ?: return false
+            val down = event.action == KeyEvent.ACTION_DOWN
+            val consumeRepeat = down && event.repeatCount > 0 && (input == "\n" || input == "\u001b")
+            val handled = trial.physicalInput(input, down && !consumeRepeat)
+            if (handled && down && !consumeRepeat) trialKeyboardRevision++
+            return handled
         }
         if (::gamepad.isInitialized && gamepad.onKey(event)) return true
         return ::physicalKeyboard.isInitialized && physicalKeyboard.onKey(event)
@@ -502,6 +518,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     private fun releaseAllKeys() {
+        trialSession?.releaseAllKeys()
         if (::physicalKeyboard.isInitialized) physicalKeyboard.input.reset()
         if (::gamepad.isInitialized) gamepad.reset()
         hostKeys.releaseAll()
