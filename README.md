@@ -38,6 +38,7 @@ Current work covers maintenance, improvements, and releases of these products.
 
 Studio and Android/iPhone Player support the following 14 models.
 Registering a kanji ROM enables kana input and kanji conversion on PC-1360K.
+See [Inside the PC-1360K kanji ROM](docs/analysis/pc1360k/PC-1360K_KANJI_ROM_INTRO.md) (in Japanese) for an introduction to how conversion and display work.
 
 | Machine or series | Android Player | iPhone Player |
 | --- | --- | --- |

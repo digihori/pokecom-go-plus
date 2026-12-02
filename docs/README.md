@@ -95,6 +95,7 @@ iPhone版の開発・ビルド状況は[開発用README](../iosApp/README.md)を
 
 ## 解析の読み物
 
+- [PC-1360Kの漢字ROMをのぞく](analysis/pc1360k/PC-1360K_KANJI_ROM_INTRO.md)（入門編）
 - [PC-1360K：読みを漢字に変える2KiBの仕事](reference/machines/PC-1360K_KANJI_RUNTIME.md)（解析途中の読み物）
 - [PC-1360Kのワークメモリ解析記録](analysis/pc1360k/KANJI_WORK_MEMORY.md)（実験条件・観測・仮説）
 

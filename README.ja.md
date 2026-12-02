@@ -40,6 +40,7 @@ Studio 1.2.2ではAI／MCPの対応機種を8機種追加し、LCD描画・ブ�
 
 StudioとAndroid／iPhone版Playerは、次の14モデルに対応しています。
 PC-1360Kは漢字ROMを登録すると、かな入力・漢字変換も利用できます。
+変換や表示のしくみは、入門編「[PC-1360Kの漢字ROMをのぞく](docs/analysis/pc1360k/PC-1360K_KANJI_ROM_INTRO.md)」で紹介しています。
 
 | 機種・シリーズ | Android Player | iPhone Player |
 | --- | --- | --- |
