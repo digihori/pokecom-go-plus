@@ -34,7 +34,9 @@ public class Pc1245TrialSession {
     private var position = 0
     private var viewStart = 0
     private var errorCode: Int? = null
+    private var programError: ProgramError? = null
     private var listedLine: Pc1245TrialBasic.Line? = null
+    private data class ProgramError(val number: Int, val statementOffset: Int)
     private var cursorVisible = true
     private var numericOutput = false
     private var callFromProgram = false
@@ -329,10 +331,18 @@ public class Pc1245TrialSession {
             PocketKey.ENTER -> submit()
             PocketKey.UP, PocketKey.DOWN -> {
                 if (operatingMode != OperatingMode.PROGRAM) return InputResult.UnsupportedKey(key)
-                val current = listedLine?.number
-                val previous = key == PocketKey.UP
-                val target = current?.let { it + if (previous) -1 else 1 } ?: if (previous) TRIAL_LINE_LIMIT else 1
-                basic.list(target, backwards = previous)?.let(::showLine)
+                val error = programError
+                programError = null
+                val failedLine = error?.let { basic.list(it.number)?.takeIf { entry -> entry.number == it.number } }
+                if (error != null && failedLine != null) {
+                    showLine(failedLine)
+                    editListedLine(failedLine, error.statementOffset)
+                } else {
+                    val current = listedLine?.number
+                    val previous = key == PocketKey.UP
+                    val target = current?.let { it + if (previous) -1 else 1 } ?: if (previous) TRIAL_LINE_LIMIT else 1
+                    basic.list(target, backwards = previous)?.let(::showLine)
+                }
             }
             PocketKey.LEFT, PocketKey.RIGHT -> {
                 val listed = listedLine
@@ -342,10 +352,7 @@ public class Pc1245TrialSession {
                     line.append(recall)
                     position = line.length
                 } else if (line.isEmpty() && listed != null) {
-                    line.append(listed.text)
-                    position = listed.number.toString().length + 1
-                    keywordSpans.addAll(keywordSpans(line, position))
-                    result = null
+                    editListedLine(listed)
                 } else if (shifted && key == PocketKey.LEFT) {
                     deleteAtCursor()
                 } else if (shifted && key == PocketKey.RIGHT) {
@@ -492,6 +499,14 @@ public class Pc1245TrialSession {
         result = "${entry.number}:${entry.statement}"
     }
 
+    private fun editListedLine(entry: Pc1245TrialBasic.Line, statementOffset: Int = 0) {
+        line.append(entry.text)
+        val statementStart = entry.number.toString().length + 1
+        position = statementStart + statementOffset.coerceAtMost(entry.statement.length)
+        keywordSpans.addAll(keywordSpans(line, statementStart))
+        result = null
+    }
+
     private fun submit() {
         val input = line.toString().trimStart()
         val entered = if (!basic.waitingForInput && input.hasOpenTrialString()) input else input.trimEnd()
@@ -523,7 +538,14 @@ public class Pc1245TrialSession {
             when {
                 numbered != null && operatingMode == OperatingMode.PROGRAM -> {
                     val number = numbered.groupValues[1].toIntOrNull() ?: trialBasicError(4)
-                    val body = compactPokeArguments(normalizeKeywordSpacing(numbered.groupValues[2]))
+                    val compact = programSpacing.replace(numbered.groupValues[2]) { match ->
+                        when {
+                            match.value.startsWith('"') -> match.value
+                            match.value.isBlank() -> " "
+                            else -> match.value.trim()
+                        }
+                    }
+                    val body = compactPokeArguments(normalizeKeywordSpacing(compact))
                     basic.store(number, body)
                     if (body.isNotEmpty()) showLine(Pc1245TrialBasic.Line(number, body))
                 }
@@ -533,8 +555,12 @@ public class Pc1245TrialSession {
                     if (from !in 1..TRIAL_LINE_LIMIT) trialBasicError(4)
                     showLine(basic.list(from) ?: trialBasicError(4))
                 }
-                statement == "NEW" && operatingMode == OperatingMode.PROGRAM -> basic.newProgram()
+                statement == "NEW" && operatingMode == OperatingMode.PROGRAM -> {
+                    programError = null
+                    basic.newProgram()
+                }
                 statement == "RUN" && operatingMode == OperatingMode.RUN -> {
+                    programError = null
                     clearRunVideo()
                     basic.run()
                 }
@@ -558,6 +584,7 @@ public class Pc1245TrialSession {
 
     private fun showError(code: Int = 1) {
         val number = basic.currentLine
+        if (number != null) programError = ProgramError(number, basic.currentStatementOffset)
         basic.stop()
         clearEditor()
         errorCode = code
@@ -605,6 +632,7 @@ public class Pc1245TrialSession {
             )
         // Consume quoted text and hex literals as a whole, before looking for abbreviations.
         val abbreviationTokens = Regex("\"[^\"]*(?:\"|$)|&[0-9A-F]+|[A-Z]+\\.")
+        val programSpacing = Regex("\"[^\"]*(?:\"|$)| *[-=+*/^<>()] *| {2,}")
         val pokeFieldSeparator = Regex(" *, *")
         val numberedLine = Regex("(-?[0-9]+) *(.*)")
         val listCommand = Regex("LIST *(-?[0-9]+)?")

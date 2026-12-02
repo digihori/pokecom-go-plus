@@ -403,6 +403,64 @@ class Pc1245TrialSessionTest {
         assertTrue((45..49).all { session.displayFrame().isDotOn(it, 6) })
     }
 
+    @Test fun savingProgramLineCompactsSpacesOutsideStringLiterals() {
+        val session = Pc1245TrialSession()
+        session.toggleOperatingMode()
+        session.command("20 A = 1")
+        assertEquals("20:A=1", session.displayText)
+        session.command("30 A = B * ( C + D )")
+        assertEquals("30:A=B*(C+D)", session.displayText)
+        session.command("10 IF A = 1            PRINT\"Y  ES")
+        assertEquals("10:IF A=1 PRINT ", session.displayText)
+        session.toggleOperatingMode()
+        session.command("A=1")
+        session.command("RUN")
+        assertTrue(session.advance())
+        assertEquals("Y  ES", session.displayText)
+    }
+
+    @Test fun firstProListArrowAfterAnErrorOpensTheFailingStatementForEditing() {
+        for (arrow in listOf("UP", "DOWN")) {
+            val session = Pc1245TrialSession()
+            session.toggleOperatingMode()
+            session.command("10 A=0")
+            session.command("20 A=1: B=1/0")
+            session.command("30 END")
+            session.toggleOperatingMode()
+            session.command("RUN")
+            assertTrue(session.advance())
+            assertEquals("ERROR IN 20", session.displayText)
+
+            session.toggleOperatingMode()
+            session.tap(arrow)
+            assertEquals("20 A=1: B=1/0", session.displayText)
+            session.tap("C", "ENTER")
+            assertEquals("20:A=1: C=1/0", session.displayText)
+            session.tap(arrow)
+            assertEquals(if (arrow == "UP") "10:A=0" else "30:END", session.displayText)
+        }
+    }
+
+    @Test fun colonStatementsResumeAfterPrintAndRespectGroupedConditions() {
+        val session = Pc1245TrialSession()
+        session.toggleOperatingMode()
+        listOf(
+            "10 A=1:B=1:X=0",
+            "20 IF A=1 AND B=1 PRINT \"YES\":X=1",
+            "30 IF X=0 AND (A=1 OR B=1) PRINT \"NO\":END",
+            "40 IF X=0 AND A=1 OR B=1 PRINT \"A:B\"",
+            "50 IF X=1 AND (A=2 OR (B+1)=2) THEN PRINT \"GROUP\"",
+            "60 FOR I=1 TO 2:X=X+1:NEXT I:PRINT X",
+        ).forEach { session.command(it) }
+        session.toggleOperatingMode()
+        session.command("RUN")
+        for (output in listOf("YES", "A:B", "GROUP", "3")) {
+            assertTrue(session.advance())
+            assertEquals(output, session.displayText)
+            session.tap("ENTER")
+        }
+    }
+
     @Test fun keywordAbbreviationsWorkInDirectCommandsAndStoredLines() {
         val session = Pc1245TrialSession()
         session.command("P.1.5")
@@ -711,6 +769,7 @@ class Pc1245TrialSessionTest {
                 ' ' -> tap("SPACE")
                 '&' -> tap("SHIFT", "Y")
                 ';' -> tap("SHIFT", "P")
+                ':' -> tap("SHIFT", "I")
                 '?' -> tap("SHIFT", "U")
                 ',' -> tap("SHIFT", "O")
                 '(' -> tap("SHIFT", "NUM_1")

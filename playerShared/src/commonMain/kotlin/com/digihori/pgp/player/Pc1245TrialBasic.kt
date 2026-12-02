@@ -15,9 +15,11 @@ internal class Pc1245TrialBasic(
     private val program = mutableMapOf<Int, String>()
     private val variables = mutableMapOf<String, Double>()
     private val stringVariables = mutableMapOf<String, String>()
-    private var execution: List<Int> = emptyList()
+    private var execution: List<Line> = emptyList()
     private var position = 0
     var currentLine: Int? = null
+        private set
+    var currentStatementOffset: Int = 0
         private set
     private val loops = mutableListOf<Loop>()
     private data class InputField(val variable: String, val prompt: String = "?", val inline: Boolean = false)
@@ -33,7 +35,7 @@ internal class Pc1245TrialBasic(
     val active: Boolean get() = position < execution.size || waitingForInput || waitingForPrint
     val readyToStep: Boolean get() = position < execution.size && !waitingForInput && !waitingForPrint
 
-    data class Line(val number: Int, val statement: String) {
+    data class Line(val number: Int, val statement: String, val statementOffset: Int = 0) {
         val text: String get() = "$number $statement"
     }
 
@@ -52,7 +54,21 @@ internal class Pc1245TrialBasic(
 
     fun run() {
         stop()
-        execution = program.keys.sorted()
+        execution = program.keys.sorted().flatMap { number ->
+            val source = program.getValue(number)
+            var start = 0
+            buildList {
+                for (separator in topLevelMatches(source, COLON)) {
+                    val statement = source.substring(start, separator.range.first)
+                    val trimmed = statement.trimStart()
+                    add(Line(number, trimmed.trimEnd(), start + statement.length - trimmed.length))
+                    start = separator.range.last + 1
+                }
+                val rest = source.substring(start)
+                val tail = rest.trimStart()
+                add(Line(number, if (tail.hasOpenTrialString()) tail else tail.trimEnd(), start + rest.length - tail.length))
+            }
+        }
     }
 
     fun newProgram() {
@@ -69,6 +85,7 @@ internal class Pc1245TrialBasic(
         execution = emptyList()
         position = 0
         currentLine = null
+        currentStatementOffset = 0
         loops.clear()
         waitingForPrint = false
         pendingInput.clear()
@@ -102,9 +119,10 @@ internal class Pc1245TrialBasic(
 
     fun step(): String? {
         check(readyToStep)
-        val number = execution[position++]
-        currentLine = number
-        return execute(program.getValue(number), inProgram = true)
+        val entry = execution[position++]
+        currentLine = entry.number
+        currentStatementOffset = entry.statementOffset
+        return execute(entry.statement, inProgram = true)
     }
 
     fun execute(source: String, inProgram: Boolean = false): String? {
@@ -158,25 +176,7 @@ internal class Pc1245TrialBasic(
             jump(it.groupValues[1])
             return null
         }
-        IF.matchEntire(text)?.let {
-            val comparison = compare(it.groupValues[1], it.groupValues[3])
-            val matched = when (it.groupValues[2]) {
-                "=" -> comparison == 0
-                "<>" -> comparison != 0
-                "<" -> comparison < 0
-                ">" -> comparison > 0
-                "<=" -> comparison <= 0
-                ">=" -> comparison >= 0
-                else -> trialBasicError()
-            }
-            if (matched) {
-                val target = it.groupValues[5].trim()
-                if (it.groupValues[4] == "GOTO" || LINE_NUMBER.matches(target)) {
-                    jump(target)
-                } else return execute(target, inProgram = true)
-            }
-            return null
-        }
+        if (text.startsWith("IF")) return executeIf(text.drop(2).trimStart())
         FOR.matchEntire(text)?.let {
             val name = it.groupValues[1]
             checkVariableType(name)
@@ -303,6 +303,81 @@ internal class Pc1245TrialBasic(
         }
     }
 
+    private fun executeIf(source: String): String? {
+        val branch = topLevelMatches(source, IF_BRANCH).firstOrNull { match ->
+            val before = source.substring(0, match.range.first).trimEnd()
+            before.isNotEmpty() && !INCOMPLETE_CONDITION.containsMatchIn(before)
+        } ?: trialBasicError()
+        val action = source.substring(branch.range.first)
+        val explicitThen = action.startsWith("THEN")
+        val target = if (explicitThen) action.drop(4).trimStart() else action
+        val lineNumber = explicitThen && LINE_NUMBER.matches(target)
+        if (!condition(source.substring(0, branch.range.first).trim())) {
+            // The condition also controls the statements after a colon on this line.
+            while (position < execution.size && execution[position].number == currentLine) position++
+            return null
+        }
+        if (lineNumber) {
+            jump(target)
+            return null
+        }
+        return execute(target, inProgram = true)
+    }
+
+    private fun condition(text: String): Boolean {
+        val operator = topLevelMatches(text, CONDITION_OPERATOR)
+        val split = operator.firstOrNull { it.value == "OR" }
+            ?: operator.firstOrNull { it.value == "AND" }
+        if (split != null) {
+            val left = condition(text.substring(0, split.range.first).trim())
+            val right = condition(text.substring(split.range.last + 1).trim())
+            return if (split.value == "AND") left && right else left || right
+        }
+        val comparison = operator.singleOrNull()
+        if (comparison == null) {
+            if (operator.isEmpty() && text.startsWith('(') && text.endsWith(')')) {
+                return condition(text.substring(1, text.lastIndex).trim())
+            }
+            trialBasicError()
+        }
+        val order = compare(text.substring(0, comparison.range.first), text.substring(comparison.range.last + 1))
+        return when (comparison.value) {
+            "=" -> order == 0
+            "<>" -> order != 0
+            "<" -> order < 0
+            ">" -> order > 0
+            "<=" -> order <= 0
+            ">=" -> order >= 0
+            else -> trialBasicError()
+        }
+    }
+
+    private fun topLevelMatches(text: String, pattern: Regex): List<MatchResult> = buildList {
+        var index = 0
+        var depth = 0
+        while (index < text.length) {
+            when (text[index]) {
+                '"' -> {
+                    val close = text.indexOf('"', index + 1)
+                    if (close < 0) break
+                    index = close + 1
+                    continue
+                }
+                '(' -> depth++
+                ')' -> depth--
+                else -> if (depth == 0) {
+                    val match = pattern.matchAt(text, index)
+                    if (match != null) {
+                        add(match)
+                        index = match.range.last + 1
+                        continue
+                    }
+                }
+            }
+            index++
+        }
+    }
+
     private fun stringValue(text: String): String? {
         val expression = text.trim()
         if (!STRING_EXPRESSION.matches(expression)) return null
@@ -333,7 +408,7 @@ internal class Pc1245TrialBasic(
     private fun skipLoop() {
         var nesting = 0
         while (position < execution.size) {
-            val statement = program.getValue(execution[position++])
+            val statement = execution[position++].statement
             if (FOR.matches(statement)) nesting++
             if (NEXT.matches(statement)) {
                 if (nesting == 0) return
@@ -344,7 +419,8 @@ internal class Pc1245TrialBasic(
     }
 
     private fun jump(target: String) {
-        val index = execution.indexOf(target.toIntOrNull() ?: trialBasicError(4))
+        val number = target.toIntOrNull() ?: trialBasicError(4)
+        val index = execution.indexOfFirst { it.number == number }
         if (index < 0) trialBasicError(4)
         position = index
     }
@@ -469,8 +545,10 @@ internal class Pc1245TrialBasic(
         val ASSIGN = Regex("(?:LET *)?([A-Z]\\$?) *= *(.+)")
         val LINE_NUMBER = Regex("-?[0-9]+")
         val GOTO = Regex("GOTO *(${LINE_NUMBER.pattern})")
-        private const val IF_STATEMENT = "PRINT|INPUT|IF|FOR|NEXT|END|CLEAR|POKE|CALL|(?:LET *)?[A-Z]\\$? *="
-        val IF = Regex("IF *((?:$QUOTED|[^\"<>=])+?) *(<=|>=|<>|=|<|>) *((?:$QUOTED|[^\"])+?) *(?:(THEN|GOTO)|(?=$IF_STATEMENT)) *(.*)")
+        val COLON = Regex(":")
+        val IF_BRANCH = Regex("THEN|GOTO|PRINT|INPUT|IF|FOR|NEXT|END|CLEAR|POKE|CALL|(?:LET *)?[A-Z]\\$? *=")
+        val INCOMPLETE_CONDITION = Regex("(?:AND|OR|[<>=+*/-])$")
+        val CONDITION_OPERATOR = Regex("AND|OR|<=|>=|<>|[=<>]")
         val FOR = Regex("FOR *([A-Z]) *= *(.+?) *TO *(.+?)(?: *STEP *(.+))?")
         val NEXT = Regex("NEXT *([A-Z]?)")
 
