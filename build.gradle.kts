@@ -10,4 +10,4 @@ plugins {
 }
 
 group = "com.digihori.pgp"
-version = "1.2.2"
+version = "1.2.4"

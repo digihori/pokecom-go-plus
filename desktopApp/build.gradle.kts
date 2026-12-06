@@ -153,8 +153,8 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "PokecomSC61Studio"
             // jpackage requires 1-3 numeric components and macOS rejects a zero major version.
-            // The public project/Git version is 1.2.2; native versions increase independently.
-            packageVersion = "1.9.2"
+            // The public project/Git version is 1.2.4; native versions increase independently.
+            packageVersion = "1.9.3"
             description = "A multiplatform pocket-computer development environment"
             vendor = "Y Horiuchi"
             copyright = "Copyright (c) 2026 Y Horiuchi"
