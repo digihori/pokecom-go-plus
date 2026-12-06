@@ -1,13 +1,13 @@
-# SC61860 Assembler
+# SC61860内蔵アセンブラ仕様
 
-Pokecom SC61 Studioには、SC61860向けの2パスAssemblerが組み込まれている。
+Pokecom SC61 Studio内蔵のSC61860向け2パスアセンブラのガイド。
+Studioでは「ヘルプ」メニューまたはAssembly Workspace上部の「内蔵アセンブラ仕様」からこのページを開ける。
 
-Settings → Assemblerで、内蔵の代わりに外部SC61を選択できる。
-設定はStudio全体で共通。[SC61外部アセンブラの利用手順](EXTERNAL_ASSEMBLER.md)を参照。
-以下の言語仕様は内蔵Assemblerについての説明。
-外部エディタで編集した`.asm`をプロジェクトの`assembly`ソースとしてBuild & Loadできるほか、
-Assembly Workspaceでロードせずに結果を確認できる。従来の単発ファイル変換は
-`Program` → `Quick Assemble…`として残している。
+- **言語仕様** — [基本構文](#基本構文) · [式・定数・データ定義](#式定数データ定義) · [命令とバイト保持](#命令とバイト保持)
+- **Studioでの操作** — [Assembly Workspace](#assembly-workspaceの操作) · [Quick Assemble](#quick-assemble) · [機種別配置とロード](#機種別配置とロード)
+
+Workspace、Build、Quick Assembleで使うアセンブラはStudioの設定で選べる。
+SC61やYASM61860（yasm.pl）などへの切り替えは[外部アセンブラの利用手順](EXTERNAL_ASSEMBLER.md)を参照。
 
 ## Assembly Workspaceの操作
 
@@ -42,9 +42,20 @@ Sourcesの`Open`は診断の有無にかかわらずソースを外部エディ�
 
 ## Quick Assemble
 
-`Program` → `Quick Assemble…`は単一ASMファイルをアセンブルし、指定先へDMPを保存する補助機能。
-エミュレータにはロードしない。現在はWorkspaceのような結果プレビューやListing／Mapの保存を備えていない。
-結果表示の改善は[Roadmap](../development/planning/ROADMAP.md)に未実装の課題として記録している。
+`Program` → `Quick Assemble…`でソースを選ぶと、保存前に結果画面を開く。
+成功時はMemory、Disassembly、Listing、Symbol MapをWorkspaceと同じ形式で表示し、
+外部ツールのログがあれば別枠で確認できる。結果欄は縦横スクロール・全文コピーに対応する。
+
+`DMPを保存…`から保存先を選ぶ。保存先選択を取り消しても結果は残り、再度保存できる。
+保存成功時は保存先の絶対パスを、保存失敗時は理由を表示する。
+アセンブル失敗時はファイル・行・ソース本文・診断と、取得できた外部ログを表示する。
+診断から外部エディタを開ける。新しい実行結果で前のQuick結果を置き換える。
+
+QuickもWorkspace／Buildと同じ設定済みコンパイラを使い、内蔵ではStudioソースヘッダを
+共通処理する。Quickはプロジェクトを作成せず、明示的に保存するまで成果物を書き出さない。
+この画面から保存できる形式はDMP。ListingとSymbol Mapをファイルへ保存するには、
+Assembly WorkspaceでBuildする。Quick Assembleからエミュレータへのロードは行わない。
+外部ツールが提供しないListing／Symbol／ソース位置は生成・推測しない。
 
 ## 基本構文
 
@@ -174,12 +185,10 @@ Memoryプレビューにもセグメントの領域種別とミラーの有無�
 LCD・制御領域への意図的な書き込みは許可するが、LCD更新やbank切替等の副作用がある。
 PC-1245の書込可能範囲は互換busの広いwrite窓を維持し、物理RAM容量の保証とは扱わない。
 
-AssembleはAssemblyソースの配置と、ソース間の物理ミラー衝突も検証する。
-BuildはDMP・バイナリも含め、読取専用／未割当領域、ミラー先の重複、
-初期配置を仮定したBASIC本文とポインタ更新の衝突を拒否する。
-同じ値であっても同じ物理位置への二重出力は拒否する。
-対象機種のROMがロード済みなら、そのSessionの実機準拠／制限解除のRAM構成で検証し、
-未ロード時の1250/1251/1255は拡張モードを仮定する。
+Assemble、Build、Quick Assembleは、対象機種のROMや未割当領域を含むアドレスにも出力できる。
+16bitのアドレス範囲と同一論理アドレスの重複は出力時に検査する。BuildではDMP・バイナリも
+含めて結合する。対象機種の読取専用領域、未割当領域、物理ミラーの重複、BASICとの衝突は
+エミュレータへのLoad時に検査する。
 
 Build & Loadは停止中のSessionの現在のBASICポインタとRAMモードで再検証する。
 BASIC本文・ポインタ更新・旧本文の消去まで含めて書込予定を作り、機械語との衝突や
@@ -200,21 +209,3 @@ wordのbyte順、予約・整列と配置検証、Listing／Map出力も合成�
 
 調査時点（main / 2890cd5）の問題点と実装順序は[アセンブラ調査記録](../development/ASSEMBLER_AUDIT.md)を参照。
 現在のAssembler仕様は本書を基準とする。ロード済みAssemblyのソース連携は[Debuggerの説明](DEBUGGER.md#16-ロード済みassemblyとソースの対応2026-10-21)を参照。
-複数診断、複数ファイル、マクロ、bank出力は今後の検討対象。今回のWorkspace表示改善の自動ビルドは検証済みだが、
-スクロール操作とロード状態表示のGUI検証は未実施。
-
-## Quick Assembleの結果確認（2026-10-31）
-
-`Program` → `Quick Assemble…`でソースを選ぶと、保存前に結果画面を開く。
-成功時はMemory、Disassembly、Listing、Symbol MapをWorkspaceと同じ形式で表示し、
-外部ツールのログがあれば別枠で確認できる。結果欄は縦横スクロール・全文コピーに対応する。
-
-`DMPを保存…`から保存先を選ぶ。保存先選択を取り消しても結果は残り、再度保存できる。
-保存成功時は保存先の絶対パスを、保存失敗時は理由を表示する。
-アセンブル失敗時はファイル・行・ソース本文・診断と、取得できた外部ログを表示する。
-診断から外部エディタを開ける。新しい実行結果で前のQuick結果を置き換える。
-
-QuickもWorkspace／Buildと同じ設定済みコンパイラを使い、内蔵ではStudioソースヘッダを
-共通処理する。Quickはプロジェクトを作成せず、明示的に保存するまで成果物を書き出さない。
-配置の検査はLoad時に行う。Quickからのエミュレータへのロードは行わない。
-外部ツールが提供しないListing／Symbol／ソース位置は生成・推測しない。

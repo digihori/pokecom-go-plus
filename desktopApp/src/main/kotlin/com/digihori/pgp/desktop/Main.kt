@@ -2023,6 +2023,9 @@ private fun FrameWindowScope.App(
             Item(uiText("help.gettingStarted"), onClick = {
                 openDocumentationUrl(GETTING_STARTED_URL)?.let { message = it }
             })
+            Item(uiText("help.builtInAssembler"), onClick = {
+                openDocumentationUrl(BUILT_IN_ASSEMBLER_HELP_URL)?.let { message = it }
+            })
             Item(uiText("help.keyboard"), onClick = {
                 openDocumentationUrl(PROJECTS_HELP_URL)?.let { message = it }
             })
@@ -2213,6 +2216,7 @@ private fun FrameWindowScope.App(
                         Text(uiText("menu.help"), style = MaterialTheme.typography.headlineSmall)
                         Text(uiText("help.description"))
                         HelpLink(uiText("help.gettingStarted"), GETTING_STARTED_URL, onMessage = { message = it })
+                        HelpLink(uiText("help.builtInAssembler"), BUILT_IN_ASSEMBLER_HELP_URL, onMessage = { message = it })
                         HelpLink(uiText("help.keyboard"), PROJECTS_HELP_URL, onMessage = { message = it })
                         HelpLink(uiText("help.debugger"), DEBUGGER_HELP_URL, onMessage = { message = it })
                         HelpLink(uiText("help.macro"), MACRO_HELP_URL, onMessage = { message = it })
@@ -2629,6 +2633,9 @@ private fun FrameWindowScope.App(
                             contentPadding = 16.dp,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                        TextButton(onClick = { openDocumentationUrl(BUILT_IN_ASSEMBLER_HELP_URL)?.let(::showError) }) {
+                            Text(uiText("help.builtInAssembler"))
+                        }
                         val workspace = projectWorkspace?.let { project ->
                             assemblyTargetPath?.takeIf { path -> project.sources.any { it.definition.path == path } }
                                 ?.let { project.selectAssemblySource(it) }
@@ -4872,6 +4879,7 @@ private val PROJECT_TREE_SPLITTER_HEIGHT = 10.dp
 private val SCROLLBAR_CONTENT_GUTTER = 10.dp
 private const val REPOSITORY_URL: String = "https://github.com/digihori/pokecom-go-plus"
 private const val GETTING_STARTED_URL: String = "$REPOSITORY_URL/blob/main/docs/guides/GETTING_STARTED.md"
+private const val BUILT_IN_ASSEMBLER_HELP_URL: String = "$REPOSITORY_URL/blob/main/docs/guides/SC61860_ASSEMBLY.md"
 private const val PROJECTS_HELP_URL: String = "$REPOSITORY_URL/blob/main/docs/guides/PROJECTS.md#command-history"
 private const val MACRO_HELP_URL: String = "$REPOSITORY_URL/blob/main/docs/guides/PROJECTS.md#マクロ実行"
 private const val DEBUGGER_HELP_URL: String = "$REPOSITORY_URL/blob/main/docs/guides/DEBUGGER.md"
