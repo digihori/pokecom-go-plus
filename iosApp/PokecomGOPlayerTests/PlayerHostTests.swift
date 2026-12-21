@@ -64,6 +64,24 @@ final class PlayerHostTests: XCTestCase {
         XCTAssertEqual(host.pendingMachineId, "pc-1250")
     }
 
+    func testIndependentDisplayPreferences() {
+        let domain = "pgp-display-" + UUID().uuidString
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        func restored() -> PlayerHost {
+            PlayerHost(player: nil, frames: ManualFrames(), machinePreferences: IosMachinePreferences(defaults: defaults))
+        }
+        let host = restored()
+        XCTAssertFalse(host.fullScreen)
+        host.toggleFullScreen()
+        host.togglePresentation()
+        XCTAssertTrue(restored().fullScreen)
+        XCTAssertTrue(restored().isControllerDisplay)
+        host.toggleFullScreen()
+        XCTAssertFalse(restored().fullScreen)
+        XCTAssertTrue(restored().isControllerDisplay)
+    }
+
     func testHomeLayoutDefaultsPersistsAndKeepsModelSelectionIndependent() {
         let domain = "pgp-home-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: domain)!
@@ -562,7 +580,7 @@ final class PlayerHostTests: XCTestCase {
                 let names = id.hasPrefix("pc-126") ? [] : (id == "pc-1245" ? ["RUN", "PRO"] : ["RUN", "PRO", "RESERVE"])
                 let regions = try names.map { name in try XCTUnwrap(elements.first { $0.accessibilityIdentifier == "symbol_" + name }) }
                 for (index, element) in regions.enumerated() {
-                    XCTAssertEqual(element.accessibilityValue, names[index] == (mode == "RSV" ? "RESERVE" : mode) ? "点灯" : "消灯")
+                    XCTAssertEqual(element.accessibilityValue, names[index] == (mode == "RSV" ? "RESERVE" : mode) ? (playerText.japanese ? "点灯" : "Lit") : (playerText.japanese ? "消灯" : "Off"))
                     if index > 0 { XCTAssertLessThan(regions[index - 1].accessibilityFrameInContainerSpace.maxX, element.accessibilityFrameInContainerSpace.minX) }
                 }
                 XCTAssertFalse(elements.contains { $0.accessibilityIdentifier == "operatingMode" })
@@ -614,7 +632,7 @@ final class PlayerHostTests: XCTestCase {
         update(.fullDevice)
         elements = try XCTUnwrap(view.accessibilityElements as? [UIAccessibilityElement])
         for id in ["key_SHIFT_LEFT", "key_SHIFT_RIGHT"] {
-            XCTAssertEqual(elements.first { $0.accessibilityIdentifier == id }?.accessibilityValue, "押下中")
+            XCTAssertEqual(elements.first { $0.accessibilityIdentifier == id }?.accessibilityValue, (playerText.japanese ? "押下中" : "Pressed"))
         }
         view.router.move(owner: "right", point: CGPoint(x: -1, y: -1)); XCTAssertTrue(host.pressedKeys.isEmpty)
         view.router.begin(owner: "right", point: point(right)); view.router.cancel(); XCTAssertTrue(host.pressedKeys.isEmpty)
@@ -843,10 +861,10 @@ final class PlayerHostTests: XCTestCase {
         view.layoutIfNeeded()
         let elements = try XCTUnwrap(view.accessibilityElements as? [UIAccessibilityElement])
         let display = try XCTUnwrap(elements.first { $0.accessibilityIdentifier == "lcd" })
-        XCTAssertTrue(display.accessibilityLabel?.contains("24桁×2行") == true)
+        XCTAssertTrue(display.accessibilityLabel?.contains((playerText.japanese ? "24桁×2行" : "24 columns by 2 rows")) == true)
         XCTAssertTrue(view.bounds.contains(display.accessibilityFrameInContainerSpace))
         XCTAssertNil(elements.first { $0.accessibilityIdentifier == "symbol_RESERVE" })
-        XCTAssertEqual(elements.first { $0.accessibilityIdentifier == "symbol_UNLABELLED" }?.accessibilityLabel, "無名シンボル")
+        XCTAssertEqual(elements.first { $0.accessibilityIdentifier == "symbol_UNLABELLED" }?.accessibilityLabel, (playerText.japanese ? "無名シンボル" : "Unlabeled indicator"))
         XCTAssertEqual(elements.first { $0.accessibilityIdentifier == "symbol_SMALL" }?.accessibilityLabel, "SML")
         XCTAssertEqual(elements.filter { $0.accessibilityTraits.contains(.button) }.count, 52)
         view.update(lcd: lcd, mode: .controllerDisplay, operatingMode: "RUN", pressedKeys: [], inputEpoch: 1, active: true)
@@ -1196,7 +1214,7 @@ final class PlayerHostTests: XCTestCase {
         XCTAssertEqual(host.status.runState, "PAUSED")
         host.importRom(root.appendingPathComponent("missing.pgrom"))
         waitUntil { !host.isBusy }
-        XCTAssertTrue(host.romMessage.contains("取込みに失敗"))
+        XCTAssertTrue(host.romMessage.contains((playerText.japanese ? "取込みに失敗" : "Import failed")))
         XCTAssertTrue(host.hasSession)
         XCTAssertEqual(host.status.executedCycles, cycles)
         XCTAssertEqual(try Data(contentsOf: store.recordURL), saved)
@@ -1375,7 +1393,7 @@ final class PlayerHostTests: XCTestCase {
             XCTAssertNil(host.programDocument)
             XCTAssertNil(host.programLoadMessage) // Wait for the parent sheet to dismiss.
             host.programPanelDidDismiss()
-            XCTAssertEqual(host.programLoadMessage, "\(name) をロードしました。")
+            XCTAssertEqual(host.programLoadMessage, (playerText.japanese ? "\(name) をロードしました。" : "Loaded \(name)."))
             XCTAssertFalse(host.externalInputReceiving)
             host.dismissProgramLoadMessage()
             frames.send(name == "test.bas" ? 0 : 20_000_000)
@@ -1443,7 +1461,7 @@ final class PlayerHostTests: XCTestCase {
         host.programDocument = nil
         host.programDocumentDidDismiss()
         XCTAssertTrue(host.programPanelOpen)
-        XCTAssertTrue(host.programMessage.contains("セーブをキャンセル"))
+        XCTAssertTrue(host.programMessage.contains((playerText.japanese ? "セーブをキャンセル" : "Save canceled")))
         XCTAssertNil(host.exportURL)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         XCTAssertEqual(host.status.runState, "PAUSED")
@@ -1457,7 +1475,7 @@ final class PlayerHostTests: XCTestCase {
         host.programDocumentDidDismiss()
         XCTAssertFalse(host.programPanelOpen)
         XCTAssertNil(host.exportURL)
-        XCTAssertTrue(host.programMessage.contains("ファイルへセーブしました"))
+        XCTAssertTrue(host.programMessage.contains((playerText.japanese ? "ファイルへセーブしました" : "File saved")))
         host.closeProgram()
     }
 

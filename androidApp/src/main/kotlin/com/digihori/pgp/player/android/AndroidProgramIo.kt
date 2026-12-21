@@ -41,15 +41,15 @@ internal class AndroidProgramIo(
         val snapshot = output
         output = null
         if (uri == null || snapshot == null) { dismiss(); return@registerForActivityResult }
-        showDialog(ProgramDialogState.Busy("保存しています…"))
+        showDialog(ProgramDialogState.Busy(playerText.saving))
         executor.execute {
             val result = runCatching {
                 activity.contentResolver.openOutputStream(uri, "wt")?.use { it.write(snapshot.bytes) }
-                    ?: error("保存先を開けませんでした")
+                    ?: error(playerText.destinationError)
             }
             activity.runOnUiThread {
-                if (!activity.isDestroyed) message(if (result.isSuccess) "保存完了" else "保存できませんでした",
-                    result.exceptionOrNull()?.message ?: "${snapshot.name}を保存しました。")
+                if (!activity.isDestroyed) message(if (result.isSuccess) playerText.saveComplete else playerText.saveFailed,
+                    result.exceptionOrNull()?.message ?: (if (playerText.japanese) "${snapshot.name}を保存しました。" else "Saved ${snapshot.name}."))
                 if (!activity.isDestroyed) restoreSaveRunState()
             }
         }
@@ -61,8 +61,8 @@ internal class AndroidProgramIo(
         pause()
         sourceSession = session()
         if (sourceSession == null) return
-        showDialog(ProgramDialogState.Busy("ファイルを選択してください"))
-        runCatching { picker.launch(arrayOf("*/*")) }.onFailure { message("選択できませんでした", it.message.orEmpty()) }
+        showDialog(ProgramDialogState.Busy(playerText.chooseFile))
+        runCatching { picker.launch(arrayOf("*/*")) }.onFailure { message(playerText.selectionFailed, it.message.orEmpty()) }
     }
     fun openSave() {
         val target = session() ?: return
@@ -93,61 +93,61 @@ internal class AndroidProgramIo(
 
     private fun read(uri: Uri) {
         val target = sourceSession ?: run { dismiss(); return }
-        showDialog(ProgramDialogState.Busy("読み込んでいます…"))
+        showDialog(ProgramDialogState.Busy(playerText.loading))
         executor.execute {
             val result = runCatching {
                 val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
-                } ?: error("ファイル名を取得できませんでした")
-                val format = programFormatForName(name) ?: error("bas／dmp／hex／ihxファイルを選択してください")
+                } ?: error(playerText.fileNameError)
+                val format = programFormatForName(name) ?: error(playerText.chooseProgram)
                 val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
                     readProgramBytes(input)
-                } ?: error("ファイルを開けませんでした")
+                } ?: error(playerText.openFileError)
                 name to PlayerProgramParser.parse(bytes, format, target.machineId)
             }
             activity.runOnUiThread {
                 if (activity.isDestroyed) return@runOnUiThread
-                if (session() !== target) { message("ロードできませんでした", "機種またはSessionが変更されました。再選択してください。"); return@runOnUiThread }
+                if (session() !== target) { message(playerText.loadFailed, playerText.modelChanged); return@runOnUiThread }
                 result.fold(onSuccess = { (name, parsed) ->
                     when (parsed) {
-                        is PlayerProgramParseResult.Failure -> message("ロードできませんでした", parsed.error.userMessage())
+                        is PlayerProgramParseResult.Failure -> message(playerText.loadFailed, parsed.error.userMessage())
                         is PlayerProgramParseResult.Success -> {
                             pause()
                             when (val applied = target.loadProgram(parsed.input)) {
                                 PlayerProgramApplyResult.Success -> {
                                     refresh()
                                     resumeAfterLoad()
-                                    message("ロード完了", "$name をロードしました。")
+                                    message(playerText.loadComplete, (if (playerText.japanese) "$name をロードしました。" else "Loaded $name."))
                                 }
-                                is PlayerProgramApplyResult.Failure -> message("ロードできませんでした", applied.error.userMessage())
+                                is PlayerProgramApplyResult.Failure -> message(playerText.loadFailed, applied.error.userMessage())
                             }
                         }
                     }
-                }, onFailure = { message("ロードできませんでした", it.message.orEmpty()) })
+                }, onFailure = { message(playerText.loadFailed, it.message.orEmpty()) })
             }
         }
     }
 
     fun exportBasic() {
         val target = sourceSession ?: return
-        if (session() !== target) { message("保存できませんでした", "Sessionが変更されました。"); return }
+        if (session() !== target) { message(playerText.saveFailed, playerText.sessionChanged); return }
         saveOutput(target.exportBasic(), "${target.machineId.value}-program.bas")
     }
 
     fun exportMemory(start: Int, end: Int) {
         val target = sourceSession ?: return
-        if (session() !== target) { message("保存できませんでした", "Sessionが変更されました。"); return }
+        if (session() !== target) { message(playerText.saveFailed, playerText.sessionChanged); return }
         saveOutput(target.exportAddressSpaceDump(start, end),
             "${target.machineId.value}-${start.toString(16).uppercase().padStart(4, '0')}-${end.toString(16).uppercase().padStart(4, '0')}.dmp")
     }
 
     private fun saveOutput(result: PlayerProgramExportResult, name: String) {
         when (result) {
-            is PlayerProgramExportResult.Failure -> message("保存できませんでした", result.error.userMessage())
+            is PlayerProgramExportResult.Failure -> message(playerText.saveFailed, result.error.userMessage())
             is PlayerProgramExportResult.Success -> {
                 output = ProgramOutput(name, result.copyBytes())
-                showDialog(ProgramDialogState.Busy("保存先を選択してください"))
-                runCatching { saver.launch(name) }.onFailure { output = null; message("保存できませんでした", it.message.orEmpty()) }
+                showDialog(ProgramDialogState.Busy(playerText.chooseDestination))
+                runCatching { saver.launch(name) }.onFailure { output = null; message(playerText.saveFailed, it.message.orEmpty()) }
             }
         }
     }
@@ -161,7 +161,7 @@ internal fun readProgramBytes(input: java.io.InputStream, maximumBytes: Int = 2 
     while (true) {
         val count = input.read(chunk)
         if (count < 0) break
-        require(count <= maximumBytes - buffer.size()) { "ファイルが大きすぎます（上限2 MiB）" }
+        require(count <= maximumBytes - buffer.size()) { playerText.tooLarge }
         buffer.write(chunk, 0, count)
     }
     return buffer.toByteArray()

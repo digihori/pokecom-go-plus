@@ -321,7 +321,7 @@ final class IosPlayerAudio: PlayerAudioOutput {
             Task { @MainActor in
                 guard let owner = target.owner, owner.pump.isFailed else { return }
                 owner.blocked = true
-                owner.onStatus?("音声出力に失敗しました。RunまたはサウンドONで再試行できます。")
+                owner.onStatus?(playerText.audioRetry)
             }
         })
         target.owner = self
@@ -339,7 +339,7 @@ final class IosPlayerAudio: PlayerAudioOutput {
         // A Run during an active interruption cannot override the system's ownership.
         blocked = interrupted
         pump.stop(retry: true)
-        onStatus?(interrupted ? "音声割込み中" : "")
+        onStatus?(interrupted ? playerText.interrupted : "")
     }
     func stop() { running = false; pump.stop() }
     func offer(_ packet: PlayerPCM) { if running && !blocked { pump.offer(packet) } }
@@ -349,14 +349,14 @@ final class IosPlayerAudio: PlayerAudioOutput {
             let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? NSNumber)?.uintValue
             if type == AVAudioSession.InterruptionType.began.rawValue {
                 interrupted = true; blocked = true; pump.stop()
-                onStatus?("音声割込み中")
+                onStatus?(playerText.interrupted)
             } else if type == AVAudioSession.InterruptionType.ended.rawValue {
                 interrupted = false
                 let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? NSNumber)?.uintValue ?? 0
                 if running && AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
                     blocked = false; pump.stop(retry: true); onStatus?("")
                 } else {
-                    blocked = true; onStatus?("音声停止中。RunまたはサウンドONで再試行できます。")
+                    blocked = true; onStatus?(playerText.audioPaused)
                 }
             }
         } else {
@@ -366,7 +366,7 @@ final class IosPlayerAudio: PlayerAudioOutput {
             pump.stop()
             if note.name != AVAudioSession.routeChangeNotification || reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
                 blocked = true
-                onStatus?("出力先が変更・切断されました。RunまたはサウンドONで再試行できます。")
+                onStatus?(playerText.outputChanged)
             }
             // Other route changes discard old PCM and accept fresh PCM only if already eligible.
         }

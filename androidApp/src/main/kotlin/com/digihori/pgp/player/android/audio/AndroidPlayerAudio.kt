@@ -1,5 +1,6 @@
 package com.digihori.pgp.player.android.audio
 
+import com.digihori.pgp.player.android.playerText
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -32,7 +33,7 @@ internal class AndroidPlayerAudio(
                 blocked = true
                 generation = outputStop()
                 abandonFocus()
-                onStatus("音声を出力できません。サウンドをOFF→ONにするか、CPUを再開すると再試行します。")
+                onStatus(playerText.audioFailed)
             }
         }
     }
@@ -69,7 +70,7 @@ internal class AndroidPlayerAudio(
                 transientLoss = false
                 generation = output.stop()
                 abandonFocus()
-                if (active) onStatus("他のアプリへ音声出力を譲りました。CPUの再開またはサウンドOFF→ONで再試行できます。")
+                if (active) onStatus(playerText.audioInterrupted)
             }
         }
     }
@@ -80,7 +81,7 @@ internal class AndroidPlayerAudio(
             transientLoss = false
             generation = output.stop()
             abandonFocus()
-            onStatus("音声出力先が切断されました。CPUの再開またはサウンドOFF→ONで再試行できます。")
+            onStatus(playerText.disconnectedOutput)
         }
     }
     init {
@@ -107,7 +108,7 @@ internal class AndroidPlayerAudio(
             if (!focusHeld) {
                 blocked = true
                 generation = output.stop()
-                onStatus("音声フォーカスを取得できません。CPUの再開またはサウンドOFF→ONで再試行できます。")
+                onStatus(playerText.audioFocus)
                 return
             }
         }

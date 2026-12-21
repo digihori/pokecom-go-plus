@@ -59,6 +59,8 @@ open class MainActivity : ComponentActivity() {
     private var playerSession: PlayerSession? = null
     private var displayFrame: PlayerDisplayFrame? by mutableStateOf(null)
     private var keyboard: PlayerKeyboard? by mutableStateOf(null)
+    private var fullScreen by mutableStateOf(false)
+    private val immersivePlayer get() = fullScreen && !showHome && screenState is PlayerScreenState.Emulator
     private var presentationMode: PresentationMode = PresentationMode.FULL_DEVICE
     private val hostKeys = HostKeyState(
         press = { key -> playerSession?.pressKey(key) ?: InputResult.UnsupportedKey(key) },
@@ -100,6 +102,9 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        fullScreen = homePreferences.getBoolean("display.fullScreen", false)
+        presentationMode = if (homePreferences.getBoolean("display.enlarged", false))
+            PresentationMode.CONTROLLER_DISPLAY else PresentationMode.FULL_DEVICE
         homeLayout = PlayerHomeLayout.fromId(runCatching { homePreferences.getString("layout", null) }.getOrNull())
         homeModels = com.digihori.pgp.player.PlayerMachineCatalog.homeDefinitions.associate { row ->
             val stored = runCatching { homePreferences.getString("model:${row.id.value}", null) }
@@ -116,7 +121,7 @@ open class MainActivity : ComponentActivity() {
         soundEnabled = runCatching { playbackPreferences.getBoolean("sound", true) }.getOrDefault(true)
         executionSpeed = PlayerExecutionSpeed.fromId(runCatching { playbackPreferences.getString("speed", null) }.getOrNull())
         audio = AndroidPlayerAudio(this) { status ->
-            if (status != null && status != audioStatus) android.widget.Toast.makeText(this, status, android.widget.Toast.LENGTH_LONG).show()
+            if (status != null && status != audioStatus) android.widget.Toast.makeText(this@MainActivity, status, android.widget.Toast.LENGTH_LONG).show()
             audioStatus = status
         }
         audio.setEnabled(soundEnabled)
@@ -138,6 +143,7 @@ open class MainActivity : ComponentActivity() {
         val packageInfo = packageManager.getPackageInfo(packageName, 0)
         playerVersion = "${packageInfo.versionName} (${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(packageInfo)})"
         setContent {
+            LaunchedEffect(immersivePlayer) { configureSystemBars() }
             val allowRotation = (showHome && trialSession == null) || showControllerSettings || playbackSettings != null ||
                 informationSection != null || romManager.state != null
             LaunchedEffect(allowRotation) {
@@ -217,6 +223,15 @@ open class MainActivity : ComponentActivity() {
                     onPause = ::pauseEmulator,
                     onReset = ::resetEmulator,
                     onTogglePresentationMode = ::togglePresentationMode,
+                    fullScreen = immersivePlayer,
+                    onToggleFullScreen = {
+                        releaseAllKeys()
+                        fullScreen = !fullScreen
+                        homePreferences.edit().putBoolean("display.fullScreen", fullScreen).apply()
+                        if (fullScreen) android.widget.Toast.makeText(this@MainActivity,
+                            playerText.titleHint,
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    },
                     onOperatingModeChange = ::setOperatingMode,
                     romImportEnabled = screenState != PlayerScreenState.Loading,
                     onPlaybackSettings = { section ->
@@ -259,13 +274,14 @@ open class MainActivity : ComponentActivity() {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                                 .windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp)) {
                                 androidx.compose.material3.TextButton(onClick = ::closeControllerSettings) {
-                                    androidx.compose.material3.Text("戻る")
+                                    androidx.compose.material3.Text(playerText.back)
                                 }
-                                androidx.compose.material3.Text("対象キー：${(playerSession?.machineId
-                                    ?: MachineCatalog.defaultDefinition.id).value.uppercase()}")
-                                androidx.compose.material3.Text("割当は全機種で共通です。この機種にないキーの割当は保持されますが、入力されません。")
+                                androidx.compose.material3.Text((if (playerText.japanese) "対象キー：" else "Keys for ") + (playerSession?.machineId
+                                    ?: MachineCatalog.defaultDefinition.id).value.uppercase())
+                                androidx.compose.material3.Text(playerText.sharedMappings)
                                 ControllerSettings(
                                     settings = gamepad.settings,
+                                    strings = playerControllerStrings,
                                     devices = gamepad.devices,
                                     selectedId = null,
                                     pressed = gamepad.pressed,
@@ -455,7 +471,7 @@ open class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.statusBars())
-        if (usesGestureNavigation()) {
+        if (immersivePlayer || usesGestureNavigation()) {
             controller.hide(WindowInsetsCompat.Type.navigationBars())
         } else {
             controller.show(WindowInsetsCompat.Type.navigationBars())
@@ -480,7 +496,6 @@ open class MainActivity : ComponentActivity() {
                 audio.stop()
                 releaseAllKeys()
                 entryPolicy.newSession()
-                presentationMode = PresentationMode.FULL_DEVICE
                 session.runner.setSpeed(executionSpeed, System.nanoTime())
                 programIo.memorySaveAddresses.clear()
                 playerSession = session
@@ -565,6 +580,7 @@ open class MainActivity : ComponentActivity() {
         val session = playerSession ?: return
         releaseAllKeys()
         presentationMode = presentationMode.toggleControllerDisplay()
+        homePreferences.edit().putBoolean("display.enlarged", presentationMode == PresentationMode.CONTROLLER_DISPLAY).apply()
         refreshSession(session)
     }
 

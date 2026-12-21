@@ -20,8 +20,8 @@ struct PlayerProbeView: View {
         .sheet(isPresented: Binding(get: { host.romPanelOpen }, set: { if !$0 { host.closeRomPanel() } })) { RomLibraryPanel(host: host) }
         .sheet(isPresented: Binding(get: { host.programPanelOpen }, set: { if !$0 && host.programPanelOpen { host.closeProgram() } }),
                onDismiss: host.programPanelDidDismiss) { ProgramPanel(host: host) }
-        .alert("ロード完了", isPresented: Binding(get: { host.programLoadMessage != nil }, set: { if !$0 { host.dismissProgramLoadMessage() } })) {
-            Button("閉じる", action: host.dismissProgramLoadMessage)
+        .alert(playerText.loadComplete, isPresented: Binding(get: { host.programLoadMessage != nil }, set: { if !$0 { host.dismissProgramLoadMessage() } })) {
+            Button(playerText.closeButton, action: host.dismissProgramLoadMessage)
         } message: { Text(host.programLoadMessage ?? "") }
         .sheet(isPresented: Binding(get: { information != nil }, set: { if !$0 { information = nil } })) {
             if let information { InformationPanel(title: information) }
@@ -29,29 +29,29 @@ struct PlayerProbeView: View {
         .sheet(isPresented: Binding(get: { playbackPanel != nil }, set: { if !$0 { playbackPanel = nil } })) {
             NavigationStack {
                 Form {
-                    if playbackPanel == "CPU速度" {
-                        Picker("CPU速度", selection: Binding(get: { host.executionSpeed }, set: host.setExecutionSpeed)) {
-                            ForEach(PlayerPlaybackPreferences.speeds, id: \.self) { Text($0 + "倍").tag($0) }
+                    if playbackPanel == playerText.cpuSpeed {
+                        Picker(playerText.cpuSpeed, selection: Binding(get: { host.executionSpeed }, set: host.setExecutionSpeed)) {
+                            ForEach(PlayerPlaybackPreferences.speeds, id: \.self) { Text($0 + playerText.multiplier).tag($0) }
                         }.pickerStyle(.inline).accessibilityIdentifier("cpuSpeed")
-                        Text("音高・テンポもCPU速度の倍率に追従します。")
+                        Text(playerText.pitchHelp)
                     } else {
-                        Toggle("サウンド", isOn: Binding(get: { host.soundEnabled }, set: host.setSoundEnabled))
+                        Toggle(playerText.sound, isOn: Binding(get: { host.soundEnabled }, set: host.setSoundEnabled))
                             .accessibilityIdentifier("soundEnabled")
-                        Text("消音モードに従い、他アプリの音声と共存します。背景では再生しません。")
+                        Text(playerText.silentMode)
                         if !host.audioMessage.isEmpty { Text(host.audioMessage) }
-                        Button("音声を再試行") { host.setSoundEnabled(true) }
+                        Button(playerText.retryAudio) { host.setSoundEnabled(true) }
                             .disabled(!host.soundEnabled)
-                        Text("出力先の切断・音声エラー後は、PlayerでRunするかサウンドONで再試行できます。")
+                        Text(playerText.retryOutput)
                     }
-                }.navigationTitle(playbackPanel ?? "設定").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("戻る") { playbackPanel = nil } } }
+                }.navigationTitle(playbackPanel ?? playerText.settings).navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(playerText.back) { playbackPanel = nil } } }
             }
         }
         .sheet(isPresented: $controllerPanel) { ControllerSettingsPanel(input: host.input) }
-        .alert(host.pendingMachineId == host.machine.id ? "RAM設定を適用して起動し直しますか？" : "機種を切り替えますか？", isPresented: Binding(get: { host.pendingMachineId != nil }, set: { if !$0 { host.cancelMachineSelection() } })) {
-            Button(host.pendingMachineId == host.machine.id ? "再起動" : "切替", role: .destructive, action: host.confirmMachineSelection)
-            Button("キャンセル", role: .cancel, action: host.cancelMachineSelection)
-        } message: { Text("現在のRAMとロード済みプログラムは失われます。登録ROMは保持します。") }
+        .alert(host.pendingMachineId == host.machine.id ? playerText.applyRam : playerText.switchModel, isPresented: Binding(get: { host.pendingMachineId != nil }, set: { if !$0 { host.cancelMachineSelection() } })) {
+            Button(host.pendingMachineId == host.machine.id ? playerText.restart : playerText.switchAction, role: .destructive, action: host.confirmMachineSelection)
+            Button(playerText.cancel, role: .cancel, action: host.cancelMachineSelection)
+        } message: { Text(playerText.ramLoss) }
         .onChange(of: information) { _ in host.releaseAllKeys() }
         .onAppear { updateOrientation(machineScreenVisible) }
         .onChange(of: machineScreenVisible) { updateOrientation($0) }
@@ -65,7 +65,7 @@ struct PlayerProbeView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     PlayerSetupGuide(accessibilityID: "homeSetupGuide")
                     HStack {
-                        Text("機種を選択").font(.headline)
+                        Text(playerText.chooseModel).font(.headline)
                         Spacer()
                         ForEach(PlayerHomeLayout.allCases, id: \.self) { layout in
                             Button { host.setHomeLayout(layout) } label: {
@@ -75,7 +75,7 @@ struct PlayerProbeView: View {
                             .buttonStyle(.bordered)
                             .tint(host.homeLayout == layout ? .accentColor : .secondary)
                             .accessibilityIdentifier("homeLayout-" + layout.rawValue)
-                            .accessibilityValue(host.homeLayout == layout ? "選択中" : "未選択")
+                            .accessibilityValue(host.homeLayout == layout ? playerText.selected : playerText.unselected)
                             .accessibilityAddTraits(host.homeLayout == layout ? .isSelected : [])
                         }
                     }
@@ -92,7 +92,7 @@ struct PlayerProbeView: View {
                         }
                     }.disabled(host.isBusy)
                     if host.isBusy { ProgressView() }
-                    Text("ROMは同梱していません。登録したROMはアプリ内に保存します。RAM・CPU状態はアプリ終了後に復元しません。")
+                    Text(playerText.storageHelp)
                         .font(.callout)
                     if !host.romMessage.isEmpty { Text(host.romMessage) }
                 }.padding().frame(maxWidth: .infinity, alignment: .leading)
@@ -135,7 +135,7 @@ struct PlayerProbeView: View {
     private func machineSummary(_ series: AppleMachineInfo) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if AppleMachineCatalog.shared.models(id: series.id).count > 1 {
-                Picker("機種", selection: Binding(get: { host.selectedModel(series.id) }, set: host.requestMachineSelection)) {
+                Picker(playerText.model, selection: Binding(get: { host.selectedModel(series.id) }, set: host.requestMachineSelection)) {
                     ForEach(AppleMachineCatalog.shared.models(id: series.id), id: \.id) { machine in
                         Text(machine.displayName).tag(machine.id)
                     }
@@ -146,15 +146,15 @@ struct PlayerProbeView: View {
                 Button {
                     host.setRamUnlocked(model, !host.ramUnlocked(model))
                 } label: {
-                    Label("RAM制限解除", systemImage: host.ramUnlocked(model) ? "checkmark.square" : "square")
+                    Label(playerText.unlockRam, systemImage: host.ramUnlocked(model) ? "checkmark.square" : "square")
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.vertical, 6)
                 }.buttonStyle(.plain)
-                    .accessibilityValue(host.ramUnlocked(model) ? "オン" : "オフ")
+                    .accessibilityValue(host.ramUnlocked(model) ? playerText.enabled : playerText.disabled)
                     .accessibilityIdentifier("ramUnlock-" + model)
             }
-            Text(host.hasRom(series.id) ? "登録済み" : "ROM未登録").font(.subheadline)
-            if host.isRunningSeries(series.id) { Text("起動中：" + host.machine.displayName).font(.caption) }
+            Text(host.hasRom(series.id) ? playerText.installed : playerText.notInstalled).font(.subheadline)
+            if host.isRunningSeries(series.id) { Text(playerText.activeModel + host.machine.displayName).font(.caption) }
         }
     }
 
@@ -162,7 +162,7 @@ struct PlayerProbeView: View {
         VStack(alignment: alignment, spacing: 4) {
             machineAction(series, model: model)
             if series.id == "pc-1245" {
-                Button("ROMなしで試す") { trial = Pc1245TrialSession() }
+                Button(playerText.tryDemo) { trial = Pc1245TrialSession() }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("pc1245Trial")
             }
@@ -171,48 +171,90 @@ struct PlayerProbeView: View {
 
     @ViewBuilder private func machineAction(_ series: AppleMachineInfo, model: String) -> some View {
         if host.hasRom(series.id) || (host.isRunningSeries(series.id) && host.machine.id == model) {
-            Button("プレイ") { host.playMachine(model) }.buttonStyle(.borderedProminent)
+            Button(playerText.play) { host.playMachine(model) }.buttonStyle(.borderedProminent)
                 .accessibilityIdentifier(series.id == "pc-1245" ? "playPC1245" : "play-" + series.id)
         } else {
-            Button("ROMを登録") { host.requestMachineSelection(model); host.openRomPicker() }.buttonStyle(.borderedProminent)
+            Button(playerText.installRom) { host.requestMachineSelection(model); host.openRomPicker() }.buttonStyle(.borderedProminent)
                 .accessibilityIdentifier(series.id == "pc-1245" ? "romImport" : "romImport-" + series.id)
         }
     }
 
+    @State private var titleToken: UUID?
+    @State private var showDisplayHint = false
+
+    private func refreshTitle() {
+        if host.fullScreen { titleToken = UUID() }
+    }
+
+    private var playerTitle: some View {
+        HStack(spacing: 8) {
+            Text(host.machine.displayName).font(.headline)
+            Spacer(minLength: 0)
+            Button(action: { refreshTitle(); host.toggleRunState() }) { Text(playerText.cpuState(state: host.status.runState)).font(.caption.monospaced()) }
+                .frame(minWidth: 80, minHeight: 44)
+                .accessibilityIdentifier("runState")
+                .disabled(host.status.runState == "FAULTED")
+            Spacer(minLength: 0)
+            if host.showsRunProToggle {
+                RunProButton(label: host.modeToggleLabel, accessibilityID: "pro", action: { refreshTitle(); host.toggleOperatingMode() })
+            }
+            PlayerNativeMenu(host: host).frame(width: 44, height: 44)
+        }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).frame(minHeight: 52)
+    }
+
     private var player: some View {
         GeometryReader { geometry in
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text(host.machine.displayName).font(.headline)
-                    Spacer(minLength: 0)
-                    Button(action: host.toggleRunState) { Text(host.status.runState).font(.caption.monospaced()) }
-                        .frame(minWidth: 80, minHeight: 44)
-                        .accessibilityIdentifier("runState")
-                        .disabled(host.status.runState == "FAULTED")
-                    Spacer(minLength: 0)
-                    if host.showsRunProToggle {
-                        RunProButton(label: host.modeToggleLabel, accessibilityID: "pro", action: host.toggleOperatingMode)
+            ZStack(alignment: .top) {
+                VStack(spacing: 0) {
+                    if !host.fullScreen { Color.clear.frame(height: 52) }
+                    if !host.audioMessage.isEmpty {
+                        Text(host.audioMessage).font(.caption).padding(.horizontal, 8)
+                            .accessibilityIdentifier("audioMessage")
                     }
-                    PlayerNativeMenu(host: host).frame(width: 44, height: 44)
-                }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).frame(minHeight: 52)
-                if !host.audioMessage.isEmpty {
-                    Text(host.audioMessage).font(.caption).padding(.horizontal, 8)
-                        .accessibilityIdentifier("audioMessage")
-                }
-                if let skin = host.skin, let lcd = host.lcd {
-                    PlayerSkinSurface(host: host, skin: skin, lcd: lcd)
+                    if let skin = host.skin, let lcd = host.lcd {
+                        PlayerSkinSurface(host: host, skin: skin, lcd: lcd) { swipe in
+                            showDisplayHint = false
+                            if swipe || titleToken == nil { refreshTitle() } else { titleToken = nil }
+                        }
                         .id(host.machine.id)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                if !host.fullScreen || titleToken != nil || host.inputMenuOpen {
+                    playerTitle.background(Color.black)
+                }
+                if showDisplayHint {
+                    Text(playerText.titleHint)
+                        .font(.caption).padding(8).background(.black.opacity(0.85))
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: host.fullScreen) { enabled in
+                titleToken = nil
+                showDisplayHint = enabled
+            }
+            .task(id: showDisplayHint) {
+                guard showDisplayHint else { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled { showDisplayHint = false }
+            }
+            .task(id: host.inputMenuOpen ? nil : titleToken) {
+                guard let token = titleToken, !host.inputMenuOpen else { return }
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                if !Task.isCancelled && titleToken == token && !host.inputMenuOpen { titleToken = nil }
             }
             .onChange(of: geometry.size) { _ in host.releaseAllKeys() }
             .onChange(of: geometry.safeAreaInsets) { _ in host.releaseAllKeys() }
         }
-        .defersSystemGestures(on: [.bottom, .horizontal])
+        .persistentSystemOverlays(host.fullScreen ? .hidden : .automatic)
+        // In full screen the first downward swipe reveals the Player title.
+        .defersSystemGestures(on: host.fullScreen ? .all : [.bottom, .horizontal])
         .background(PhysicalKeyboardShield(host: host).frame(width: 1, height: 1))
         .background(Color.black.ignoresSafeArea()).foregroundStyle(.white).statusBarHidden()
         .onAppear { UIDevice.current.beginGeneratingDeviceOrientationNotifications() }
         .onDisappear {
+            titleToken = nil
+            showDisplayHint = false
             UIDevice.current.endGeneratingDeviceOrientationNotifications()
             host.releaseAllKeys()
         }
@@ -226,38 +268,38 @@ private struct RomLibraryPanel: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("シリーズ", selection: Binding(get: { host.selectedMachine.romId }, set: { host.requestMachineSelection(host.selectedModel($0)) })) {
+                    Picker(playerText.series, selection: Binding(get: { host.selectedMachine.romId }, set: { host.requestMachineSelection(host.selectedModel($0)) })) {
                         ForEach(AppleMachineCatalog.shared.homeMachines, id: \.id) { series in
                             Text(AppleMachineCatalog.shared.models(id: series.id).map { $0.displayName }.joined(separator: " / ")).tag(series.id)
                         }
                     }.disabled(host.awaitingReplacement || host.awaitingDeletion)
                     Text(host.selectedMachine.displayName).font(.title2)
-                    Text(host.selectedRomSourceName ?? (host.hasSavedRom ? "保存データを検証できません" : "未登録"))
+                    Text(host.selectedRomSourceName ?? (host.hasSavedRom ? playerText.verificationFailed : playerText.unregistered))
                         .accessibilityIdentifier("romSourceName")
                     Text(host.romMessage).accessibilityIdentifier("romMessage")
                     if host.isBusy { ProgressView() }
                     if host.awaitingReplacement {
-                        Button("置換して実行", role: .destructive, action: host.confirmRomInstall)
+                        Button(playerText.replaceAndRun, role: .destructive, action: host.confirmRomInstall)
                             .accessibilityIdentifier("confirmRomReplacement")
-                        Button("キャンセル", action: host.cancelRomChange)
+                        Button(playerText.cancel, action: host.cancelRomChange)
                     } else if host.awaitingDeletion {
-                        Button("削除する", role: .destructive, action: host.confirmRomDeletion)
+                        Button(playerText.deleteAction, role: .destructive, action: host.confirmRomDeletion)
                             .accessibilityIdentifier("confirmRomDeletion")
-                        Button("キャンセル", action: host.cancelRomChange)
+                        Button(playerText.cancel, action: host.cancelRomChange)
                     } else {
-                        Button(host.hasSavedRom ? "ROMを置換" : "ROMを取り込む", action: host.openRomPicker)
+                        Button(host.hasSavedRom ? playerText.replaceAction : playerText.importAction, action: host.openRomPicker)
                             .accessibilityIdentifier("romImportManager")
-                        Button("保存ROMを削除", role: .destructive, action: host.requestRomDeletion)
+                        Button(playerText.deleteSavedRom, role: .destructive, action: host.requestRomDeletion)
                             .accessibilityIdentifier("deleteROM").disabled(!host.hasSavedRom)
                     }
                 }.padding().disabled(host.isBusy)
                 if host.canCancelRomRead {
-                    Button("取込みをキャンセル", action: host.cancelRomRead)
+                    Button(playerText.cancelImport, action: host.cancelRomRead)
                         .accessibilityIdentifier("cancelRomRead").padding()
                 }
-            }.navigationTitle("ROM管理").navigationBarTitleDisplayMode(.inline)
+            }.navigationTitle(playerText.manageRoms).navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .cancellationAction) {
-                    Button("閉じる", action: host.closeRomPanel).disabled(host.isBusy)
+                    Button(playerText.closeButton, action: host.closeRomPanel).disabled(host.isBusy)
                 } }
         }.interactiveDismissDisabled(host.isBusy)
             .sheet(isPresented: $host.pickerPresented) {
@@ -313,8 +355,8 @@ private struct ProgramPanel: View {
                     ScrollView([.horizontal, .vertical]) {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(spacing: 8) {
-                                addressButton("開始", value: host.dumpStart, active: editingStart, id: "dumpStart") { editingStart = true }
-                                addressButton("終了", value: host.dumpEnd, active: !editingStart, id: "dumpEnd") { editingStart = false }
+                                addressButton(playerText.startAddress, value: host.dumpStart, active: editingStart, id: "dumpStart") { editingStart = true }
+                                addressButton(playerText.endAddress, value: host.dumpEnd, active: !editingStart, id: "dumpEnd") { editingStart = false }
                                 Text(rangeMessage).font(.caption)
                                 programNameField
                                 statusMessage.font(.caption)
@@ -336,8 +378,8 @@ private struct ProgramPanel: View {
                                 Button("⌫") {
                                     if editingStart { host.dumpStart = String(host.dumpStart.dropLast()) }
                                     else { host.dumpEnd = String(host.dumpEnd.dropLast()) }
-                                }.accessibilityLabel("1文字削除")
-                                Button("クリア") { if editingStart { host.dumpStart = "" } else { host.dumpEnd = "" } }
+                                }.accessibilityLabel(playerText.backspace)
+                                Button(playerText.clearInput) { if editingStart { host.dumpStart = "" } else { host.dumpEnd = "" } }
                             }.font(.caption).lineLimit(1).buttonStyle(.bordered).frame(width: 70)
                         }.padding(8)
                     }.scrollDismissesKeyboard(.interactively)
@@ -345,7 +387,7 @@ private struct ProgramPanel: View {
                     Form {
                         if host.programSaving { programNameField }
                         statusMessage
-                        if !host.programSaving && !host.programBusy { Button("ファイルを選択", action: host.chooseProgramFile) }
+                        if !host.programSaving && !host.programBusy { Button(playerText.chooseFileAction, action: host.chooseProgramFile) }
                     }.scrollDismissesKeyboard(.interactively)
                 }
             }
@@ -353,8 +395,8 @@ private struct ProgramPanel: View {
                 if host.programSaving {
                     HStack {
                         Spacer()
-                        Button("キャンセル", action: host.closeProgram)
-                        Button("保存") {
+                        Button(playerText.cancel, action: host.closeProgram)
+                        Button(playerText.save) {
                             editingFileName = false
                             host.prepareProgramExport(basic: host.programSaveBasic, start: host.dumpStart, end: host.dumpEnd)
                         }
@@ -363,9 +405,9 @@ private struct ProgramPanel: View {
                     }.padding(12).background(.bar)
                 }
             }
-            .navigationTitle(host.programSaving ? (host.programSaveBasic ? "BASICを保存" : "マシン語を保存") : "ロード")
+            .navigationTitle(host.programSaving ? (host.programSaveBasic ? playerText.saveBasic : playerText.saveMachineCode) : playerText.load)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる", action: host.closeProgram) } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(playerText.closeButton, action: host.closeProgram) } }
 
         }
         .background(PanelAppearance { host.programPanelDidAppear() }.frame(width: 0, height: 0))
@@ -386,15 +428,15 @@ private struct ProgramPanel: View {
         host.programSaveBasic ? host.canSaveBasic : dumpRange != nil
     }
     private var rangeMessage: String {
-        guard let dumpRange else { return "0000〜FFFF・開始≦終了" }
+        guard let dumpRange else { return playerText.addressRange }
         let count = dumpRange.count
-        return count == 1 ? "1 byte" : "\(count) bytes（終了を含む）"
+        return count == 1 ? "1 byte" : (playerText.japanese ? "\(count) bytes（終了を含む）" : "\(count) bytes (inclusive)")
     }
     private var programNameField: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("ファイル名").font(.caption)
+            Text(playerText.fileName).font(.caption)
             HStack {
-                TextField("ファイル名", text: $host.programFileName)
+                TextField(playerText.fileName, text: $host.programFileName)
                     .textFieldStyle(.roundedBorder)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -423,7 +465,7 @@ private struct ProgramPanel: View {
                 Text(value + String(repeating: "_", count: max(0, 4 - value.count))).monospaced()
             }.frame(maxWidth: .infinity, minHeight: 44)
         }.buttonStyle(.bordered).tint(active ? .accentColor : .secondary)
-            .accessibilityIdentifier(id).accessibilityValue(active ? "入力中" : "")
+            .accessibilityIdentifier(id).accessibilityValue(active ? playerText.editing : "")
     }
     private func append(_ key: Character) {
         let current = editingStart ? host.dumpStart : host.dumpEnd
@@ -440,26 +482,26 @@ private extension ProgramIssue {
         switch self {
         case .file(let error):
             switch error {
-            case .unsupportedExtension: return "bas／dmp／hex／ihxファイルを選択してください。"
-            case .tooLarge: return "ファイルは2 MiBまでです。"
-            case .invalidAddress: return "0000〜FFFFの範囲で、終了を開始と同じか、それより大きい値にしてください。"
-            case .emptyBasic: return "保存できるBASICプログラムがありません。"
-            case .invalidName: return "空欄、先頭のピリオド、スラッシュ、制御文字は使えません。長い名前は短くしてください。"
-            case .staleSession: return "Sessionが変わりました。ファイルを選び直してください。"
+            case .unsupportedExtension: return playerText.selectProgram
+            case .tooLarge: return playerText.programSize
+            case .invalidAddress: return playerText.addressHelp
+            case .emptyBasic: return playerText.emptyBasic
+            case .invalidName: return playerText.invalidName
+            case .staleSession: return playerText.staleSession
             }
         case .shared(let error):
-            if error is PlayerProgramErrorInvalidUtf8 { return "UTF-8として読み込めません。" }
-            if error is PlayerProgramErrorNotPaused { return "CPUを停止してから操作してください。" }
-            if error is PlayerProgramErrorNonRam { return "ROM・LCDなどRAM以外の範囲は扱えません。" }
-            if error is PlayerProgramErrorInvalidRange { return "保存範囲が不正です。" }
-            if error is PlayerProgramErrorBasicCompile { return "BASICの行番号・文字・構文を確認してください。" }
-            if error is PlayerProgramErrorBasicMemory { return "BASIC管理領域または容量が不正です。必要ならポケコン側でNEWを実行してください。" }
-            if error is PlayerProgramErrorBasicDecode { return "BASICをテキストへ変換できません。管理情報・文字を確認してください。" }
-            if error is PlayerProgramErrorDumpParse { return "DMPのアドレス・16進データの書式を確認してください。" }
-            if error is PlayerProgramErrorPlacement { return "RAM範囲・容量・ミラー重複を確認してください。メモリは変更していません。" }
-            if error is PlayerProgramErrorWrongMachine { return "機種が一致しません。" }
-            return "プログラムの内容を検証できません。メモリは変更していません。"
-        case .io(let message): return "ファイルを読み込み・保存できませんでした。\n" + message
+            if error is PlayerProgramErrorInvalidUtf8 { return playerText.utf8Error }
+            if error is PlayerProgramErrorNotPaused { return playerText.stopFirst }
+            if error is PlayerProgramErrorNonRam { return playerText.ramOnly }
+            if error is PlayerProgramErrorInvalidRange { return playerText.invalidRange }
+            if error is PlayerProgramErrorBasicCompile { return playerText.syntaxError }
+            if error is PlayerProgramErrorBasicMemory { return playerText.memoryError }
+            if error is PlayerProgramErrorBasicDecode { return playerText.decodeError }
+            if error is PlayerProgramErrorDumpParse { return playerText.dumpError }
+            if error is PlayerProgramErrorPlacement { return playerText.placementError }
+            if error is PlayerProgramErrorWrongMachine { return playerText.machineMismatch }
+            return playerText.validationError
+        case .io(let message): return playerText.fileError + message
         }
     }
 }
@@ -469,9 +511,9 @@ private struct PlayerSetupGuide: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("ROMは同梱していません。準備・登録の手順はこちら。")
+            Text(playerText.setupHelp)
                 .font(.callout)
-            Link("はじめに・ROMの準備方法 / Setup guide（外部）",
+            Link(playerText.setupGuide,
                  destination: URL(string: "https://digihori.github.io/pokecom-go-plus/player/")!)
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier(accessibilityID)
@@ -489,9 +531,9 @@ private struct InformationPanel: View {
     @Environment(\.dismiss) private var dismiss
     private var files: [String] {
         switch title {
-        case "Playerとは": return ["PLAYER_HELP_IOS.md"]
-        case "Studioについて": return ["PLAYER_STUDIO_GUIDE.md"]
-        case "プライバシーポリシー": return ["PLAYER_PRIVACY_POLICY_IOS.md"]
+        case playerText.aboutPlayer: return [playerText.japanese ? "PLAYER_HELP_IOS.md" : "PLAYER_HELP.en.md"]
+        case playerText.aboutStudio: return [playerText.document(stem: "PLAYER_STUDIO_GUIDE")]
+        case playerText.privacy: return [playerText.document(stem: "PLAYER_PRIVACY_POLICY_IOS")]
         default: return ["LICENSE", "THIRD_PARTY_NOTICES.md", "licenses/HIDAPI.txt", "licenses/LWJGL.txt", "licenses/SDL.txt", "licenses/libffi.txt"]
         }
     }
@@ -499,19 +541,19 @@ private struct InformationPanel: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if title == "Playerとは" {
+                    if title == playerText.aboutPlayer {
                         PlayerSetupGuide(accessibilityID: "helpSetupGuide")
                     }
-                    if title == "バージョン・ライセンス" {
+                    if title == playerText.licenses {
                         Text(versionLabel)
                     }
                     ForEach(files, id: \.self) { file in InformationDocument(file: file) }
-                    if title == "Studioについて" {
-                        Link("GitHubでStudioを見る", destination: URL(string: "https://github.com/digihori/pokecom-go-plus")!)
+                    if title == playerText.aboutStudio {
+                        Link(playerText.studioLink, destination: URL(string: "https://github.com/digihori/pokecom-go-plus")!)
                     }
                 }.padding().frame(maxWidth: .infinity, alignment: .leading)
             }.navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("戻る") { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(playerText.back) { dismiss() } } }
         }
     }
 }
@@ -520,7 +562,7 @@ private struct InformationDocument: View {
     let file: String
     private var paragraphs: [String] {
         let url = Bundle.main.bundleURL.appendingPathComponent("PlayerInformation/" + file)
-        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? "同梱文書を読み込めません。"
+        let text = (try? String(contentsOf: url, encoding: .utf8)) ?? playerText.missingDocument
         return text.components(separatedBy: "\n\n")
     }
     var body: some View {
@@ -623,13 +665,13 @@ private struct Pc1245TrialView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("PC-1245 体験モード").font(.headline)
+                Text(playerText.trial).font(.headline)
                 Spacer()
                 RunProButton(label: session.operatingMode == .program ? "PRO" : "RUN", accessibilityID: "trialOperatingMode") {
                     session.toggleOperatingMode()
                     lcd = session.displayFrame()
                 }
-                Button("ホームへ戻る", action: onClose).frame(minHeight: 44)
+                Button(playerText.home, action: onClose).frame(minHeight: 44)
             }.lineLimit(1).minimumScaleFactor(0.7).padding(.horizontal, 8).frame(minHeight: 52)
             Pc1245TrialSkinSurface(session: session, lcd: lcd ?? session.displayFrame(),
                                    active: scenePhase == .active) { lcd = session.displayFrame() }
@@ -738,6 +780,7 @@ private struct PlayerSkinSurface: UIViewRepresentable {
     @ObservedObject var host: PlayerHost
     let skin: SkinDefinition
     let lcd: PlayerDisplayFrame
+    let onTitleGesture: (Bool) -> Void
     func makeUIView(context: Context) -> PlayerSkinView {
         let view = PlayerSkinView(skin: skin, machine: host.machine)
         view.router.onPress = { [weak host] key, owner in host?.press(keyName: key, owner: owner) ?? false }
@@ -745,6 +788,7 @@ private struct PlayerSkinSurface: UIViewRepresentable {
         return view
     }
     func updateUIView(_ view: PlayerSkinView, context: Context) {
+        view.onTitleGesture = host.fullScreen ? onTitleGesture : nil
         view.update(lcd: lcd, mode: host.presentationMode, operatingMode: host.status.operatingMode,
                     pressedKeys: host.pressedKeys, inputEpoch: host.inputEpoch, active: host.isActive)
     }
@@ -824,6 +868,8 @@ final class PlayerSkinView: UIView {
     private var operatingMode = "RUN"
     private var pressedKeys: Set<String> = []
     private var inputEpoch = -1
+    var onTitleGesture: ((Bool) -> Void)?
+    private var titleStart: (id: ObjectIdentifier, point: CGPoint)?
     private var touchOwners: [ObjectIdentifier: String] = [:]
     private var highlights: [String: CAShapeLayer] = [:]
     private var keyElements: [String: SkinKeyAccessibility] = [:]
@@ -861,6 +907,7 @@ final class PlayerSkinView: UIView {
         let changedMode = self.mode != mode
         if self.inputEpoch != inputEpoch {
             router.discard()
+            titleStart = nil
             touchOwners.removeAll()
             self.inputEpoch = inputEpoch
         }
@@ -882,6 +929,7 @@ final class PlayerSkinView: UIView {
         if !router.owners.isEmpty {
             let oldTokens = Array(router.owners.keys)
             router.discard()
+            titleStart = nil
             touchOwners.removeAll()
             // Avoid publishing SwiftUI state during its layout pass. Tokens are unique per down.
             DispatchQueue.main.async { [weak self] in oldTokens.forEach { self?.router.onRelease($0) } }
@@ -977,7 +1025,7 @@ final class PlayerSkinView: UIView {
         case .parentheses: return "( )"
         case .error: return "E"
         case .battery: return "BATT"
-        case .unlabelled: return "無名シンボル"
+        case .unlabelled: return playerText.unknownSymbol
         default: return symbol.name
         }
     }
@@ -1029,7 +1077,7 @@ final class PlayerSkinView: UIView {
         keyElements.removeAll(); symbolElements.removeAll()
         let display = UIAccessibilityElement(accessibilityContainer: self)
         display.accessibilityTraits = .staticText
-        display.accessibilityLabel = "\(machine.displayName) \(machine.characterColumns)桁×\(machine.characterRows)行LCD"
+        display.accessibilityLabel = (playerText.japanese ? "\(machine.displayName) \(machine.characterColumns)桁×\(machine.characterRows)行LCD" : "\(machine.displayName) LCD, \(machine.characterColumns) columns by \(machine.characterRows) rows")
         display.accessibilityIdentifier = "lcd"
         display.accessibilityFrameInContainerSpace = screenRect(skin.lcdContentRegion)
         displayElement = display
@@ -1054,7 +1102,7 @@ final class PlayerSkinView: UIView {
             for key in skin.keyRegions {
                 let element = SkinKeyAccessibility(accessibilityContainer: self)
                 element.accessibilityTraits = .button
-                element.accessibilityLabel = key.id == "SHIFT_LEFT" ? "SHIFT（左）" : key.id == "SHIFT_RIGHT" ? "SHIFT（右）" : key.key.name.replacingOccurrences(of: "NUM_", with: "")
+                element.accessibilityLabel = key.id == "SHIFT_LEFT" ? playerText.leftShift : key.id == "SHIFT_RIGHT" ? playerText.rightShift : key.key.name.replacingOccurrences(of: "NUM_", with: "")
                 element.accessibilityIdentifier = "key_\(key.id)"
                 element.accessibilityFrameInContainerSpace = screenRect(key.bounds)
                 element.activate = { [weak self] in
@@ -1077,15 +1125,18 @@ final class PlayerSkinView: UIView {
         modeElement?.accessibilityLabel = operatingMode
         for key in skin.keyRegions {
             guard let element = keyElements[key.id] else { continue }
-            element.accessibilityValue = pressedKeys.contains(key.key.name) ? "押下中" : "解放"
+            element.accessibilityValue = pressedKeys.contains(key.key.name) ? playerText.pressed : playerText.released
         }
         for region in skin.statusRegions {
             symbolElements[region.symbol.name]?.accessibilityValue =
-                lcd?.enabled == true && lcd?.symbols.contains(region.symbol) == true ? "点灯" : "消灯"
+                lcd?.enabled == true && lcd?.symbols.contains(region.symbol) == true ? playerText.lit : playerText.unlit
         }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if onTitleGesture != nil, touches.count == 1, touchOwners.isEmpty, let touch = touches.first {
+            titleStart = (ObjectIdentifier(touch), touch.location(in: self))
+        } else { titleStart = nil }
         for touch in touches {
             let owner = "touch:\(UUID().uuidString)"
             touchOwners[ObjectIdentifier(touch)] = owner
@@ -1097,9 +1148,21 @@ final class PlayerSkinView: UIView {
             if let owner = touchOwners[ObjectIdentifier(touch)] { router.move(owner: owner, point: touch.location(in: self)) }
         }
     }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        defer { finish(touches) }
+        guard let start = titleStart, let touch = touches.first(where: { ObjectIdentifier($0) == start.id }),
+              let owner = touchOwners[start.id], router.owners[owner] == nil else { return }
+        let end = touch.location(in: self)
+        let dx = abs(end.x - start.point.x), dy = end.y - start.point.y
+        if start.point.y <= 48 && dy >= 40 && dy > dx {
+            onTitleGesture?(true)
+        } else if hypot(dx, dy) <= 10 && screenRect(skin.lcdPanelRegion).contains(start.point) {
+            onTitleGesture?(false)
+        }
+    }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { finish(touches) }
     private func finish(_ touches: Set<UITouch>) {
+        titleStart = nil
         for touch in touches {
             if let owner = touchOwners.removeValue(forKey: ObjectIdentifier(touch)) { router.end(owner: owner) }
         }
@@ -1134,14 +1197,14 @@ private struct HomeNativeMenu: View {
 
     var body: some View {
         Menu {
-            Menu("設定") {
-                Button("ROM管理", action: openRom)
-                Button("CPU速度") { openPlayback("CPU速度") }
-                Button("サウンド") { openPlayback("サウンド") }
-                Button("コントローラ設定", action: openController)
+            Menu(playerText.settings) {
+                Button(playerText.manageRoms, action: openRom)
+                Button(playerText.cpuSpeed) { openPlayback(playerText.cpuSpeed) }
+                Button(playerText.sound) { openPlayback(playerText.sound) }
+                Button(playerText.controllerSettings, action: openController)
             }
-            Menu("ヘルプ・情報") {
-                ForEach(["Playerとは", "Studioについて", "プライバシーポリシー", "バージョン・ライセンス"], id: \.self) { title in
+            Menu(playerText.help) {
+                ForEach([playerText.aboutPlayer, playerText.aboutStudio, playerText.privacy, playerText.licenses], id: \.self) { title in
                     Button(title) { openInformation(title) }
                 }
             }
@@ -1153,7 +1216,7 @@ private struct HomeNativeMenu: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("メニュー")
+        .accessibilityLabel(playerText.menu)
         .accessibilityIdentifier("homeMenu")
         .disabled(isBusy)
     }

@@ -9,6 +9,9 @@ plugins {
 val preparePlayerLegalResources by tasks.registering(Sync::class) {
     from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_PRIVACY_POLICY.md"))
     from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_HELP.md"))
+    from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_HELP.en.md"))
+    from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_STUDIO_GUIDE.en.md"))
+    from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_PRIVACY_POLICY.en.md"))
     from(rootProject.layout.projectDirectory.file("docs/guides/PLAYER_STUDIO_GUIDE.md"))
     from(rootProject.layout.projectDirectory.file("LICENSE"))
     from(rootProject.layout.projectDirectory.file("THIRD_PARTY_NOTICES.md"))
@@ -24,8 +27,8 @@ android {
         applicationId = "com.digihori.pgp.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "1.2.4"
+        versionCode = 19
+        versionName = "1.2.5"
     }
 
     buildTypes {

@@ -72,7 +72,7 @@ internal class AndroidGamepadController(
         }
         settings = value.copy(bindings = value.bindings.toMap())
         configure(machineId, receiving, testing)
-        status = "設定を保存しました"
+        status = playerText.settingsSaved
     }
 
     fun onKey(event: KeyEvent): Boolean {

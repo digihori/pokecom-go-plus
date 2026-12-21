@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pokecom SC61 Player</string>
+    <string name="rom_missing_title">ROM未登録</string>
+    <string name="rom_missing_description">お持ちのPC-1245から取得したROMを登録してください。</string>
+    <string name="import_rom">ROMを登録</string>
+    <string name="loading_rom">ROMを読み込んでいます…</string>
+    <string name="rom_error_title">ROMを読み込めませんでした</string>
+    <string name="rom_error_read">選択したROMを読み取れませんでした。</string>
+    <string name="rom_error_validation">対応するROMファイルではありません。</string>
+    <string name="rom_error_session">このROMからエミュレータを起動できませんでした。</string>
+    <string name="rom_error_storage">ROMをアプリ内に保存できませんでした。</string>
+    <string name="choose_another_rom">別のROMを選択</string>
+    <string name="lcd_content_description">ポケコンの液晶</string>
+    <string name="pc1245_skin_content_description">PC-1245本体</string>
+    <string name="player_menu_symbol">⋮</string>
+    <string name="operating_mode_menu_item">%1$s %2$sモード</string>
+    <string name="player_menu_description">メニュー</string>
+</resources>

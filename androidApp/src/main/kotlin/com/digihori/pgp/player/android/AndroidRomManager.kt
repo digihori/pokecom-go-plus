@@ -52,21 +52,24 @@ internal class AndroidRomManager(
         }
         val cancel = if (pickerFromHome) ::dismiss else ::open
         val expected = expectedMachine
-        work("ROMを検証しています…", { AndroidRomImporter(activity.contentResolver).prepare(uri, expected) }) { outcome ->
+        work(playerText.checkingRom, { AndroidRomImporter(activity.contentResolver).prepare(uri, expected) }) { outcome ->
             when (outcome) {
-                is RomImportOutcome.Failure -> show(RomManagerState.Message("ROMを取り込めませんでした（${outcome.kind}）。現在のROMは保持しています。"))
+                is RomImportOutcome.Failure -> show(RomManagerState.Message((if (playerText.japanese) "ROMを取り込めませんでした（${outcome.kind}）。現在のROMは保持しています。" else "ROM import failed (${outcome.kind}). Your current ROM is unchanged.")))
                 is RomImportOutcome.Success -> {
                     val prepared = outcome.prepared
                     val id = prepared.romSet.machineId
                     if (PlayerMachineCatalog.definitions.none { it.id == id } || expected != id) {
-                        show(RomManagerState.Message("選択したROMの機種は現在のPlayer対象と一致しません。"))
+                        show(RomManagerState.Message(playerText.wrongRom))
                         return@work
                     }
-                    work("登録状況を確認しています…", { library.load(id) != null }) { replacing ->
+                    work(playerText.checkingInstallation, { library.load(id) != null }) { replacing ->
                         val commit = { install(prepared) }
                         if (replacing || session() != null) {
                             show(RomManagerState.Confirm(
-                                "${PlayerMachineCatalog.romLabel(id)}の共通ROMを${if (replacing) "置換" else "登録"}します。現在のRAMとロード済みプログラムは失われます。", commit, cancel,
+                                if (playerText.japanese)
+                                    "${PlayerMachineCatalog.romLabel(id)}の共通ROMを${if (replacing) "置換" else "登録"}します。現在のRAMとロード済みプログラムは失われます。"
+                                else "${if (replacing) "Replace" else "Install"} the shared ROM for ${PlayerMachineCatalog.romLabel(id)}? This will erase RAM and loaded programs.",
+                                commit, cancel,
                             ))
                         } else commit()
                     }
@@ -79,7 +82,7 @@ internal class AndroidRomManager(
     fun dismiss() { show(null) }
     fun open() {
         pause()
-        work("ROM一覧を読み込んでいます…", { library.entries(PlayerMachineCatalog.homeDefinitions.map { it.id }) }) {
+        work(playerText.loadingRoms, { library.entries(PlayerMachineCatalog.homeDefinitions.map { it.id }) }) {
             show(RomManagerState.ListRoms(it))
         }
     }
@@ -89,14 +92,14 @@ internal class AndroidRomManager(
         generation++
         expectedMachine = machineId
         pickerFromHome = fromHome
-        show(RomManagerState.Busy("ROMファイルを選択してください"))
-        runCatching { picker.launch(arrayOf("*/*")) }.onFailure { show(RomManagerState.Message("ファイル選択を開けませんでした。")) }
+        show(RomManagerState.Busy(playerText.chooseRom))
+        runCatching { picker.launch(arrayOf("*/*")) }.onFailure { show(RomManagerState.Message(playerText.pickerError)) }
     }
 
     private fun install(prepared: PreparedAndroidRom) {
-        work("ROMを保存しています…", {
+        work(playerText.savingRom, {
             val created = (PlayerSessionFactory.create(prepared.romSet, ramMode(prepared.romSet.machineId))
-                as? PlayerSessionCreationResult.Success)?.session ?: error("Sessionを生成できませんでした")
+                as? PlayerSessionCreationResult.Success)?.session ?: error(playerText.sessionError)
             library.install(prepared.bytes, prepared.romSet, prepared.sourceName)
             created
         }) {
@@ -110,7 +113,7 @@ internal class AndroidRomManager(
         if (session()?.machineId == machineId && session()?.ramMode == ramMode(machineId)) { onReady(); return }
         pause()
         val start = {
-            work("ROMを読み込んでいます…", {
+            work(playerText.loadingRom, {
                 val created = createStoredSession(machineId)
                 library.select(machineId)
                 created
@@ -118,9 +121,9 @@ internal class AndroidRomManager(
         }
         if (session() == null) { start(); return }
         show(RomManagerState.Confirm(
-            (if (session()?.machineId == machineId) "RAM制限解除の設定を適用して起動し直します。"
-                else "${MachineCatalog.require(machineId).displayName}へ切り替えます。") +
-                "現在の${MachineCatalog.require(session()!!.machineId).displayName}のRAMとロード済みプログラムは失われます。",
+            (if (session()?.machineId == machineId) playerText.restartRam
+                else (if (playerText.japanese) "${MachineCatalog.require(machineId).displayName}へ切り替えます。" else "Switch to ${MachineCatalog.require(machineId).displayName}.")) +
+                (if (playerText.japanese) "現在の${MachineCatalog.require(session()!!.machineId).displayName}のRAMとロード済みプログラムは失われます。" else " This will erase RAM and loaded programs on ${MachineCatalog.require(session()!!.machineId).displayName}."),
             start,
             if (fromHome) ::dismiss else ::open,
         ))
@@ -128,8 +131,14 @@ internal class AndroidRomManager(
 
     fun delete(machineId: MachineId) {
         val active = session()?.machineId?.let(PlayerMachineCatalog::romId) == PlayerMachineCatalog.romId(machineId)
-        show(RomManagerState.Confirm("${PlayerMachineCatalog.romLabel(machineId)}の保存済みROMを削除します。${if (active) "現在のSessionとRAMも破棄します。" else ""}", action = {
-            work("ROMを削除しています…", { library.delete(machineId) }) {
+        val label = PlayerMachineCatalog.romLabel(machineId)
+        val warning = if (playerText.japanese) {
+            "${label}の保存済みROMを削除します。" + if (active) "現在のSessionとRAMも破棄します。" else ""
+        } else {
+            "Delete the saved ROM for $label?" + if (active) " This also discards the current session and RAM." else ""
+        }
+        show(RomManagerState.Confirm(warning, action = {
+            work(playerText.deletingRom, { library.delete(machineId) }) {
                 if (active) publishState(PlayerScreenState.RomMissing)
                 open()
             }
@@ -137,9 +146,9 @@ internal class AndroidRomManager(
     }
 
     fun restore() {
-        work("ROMを復元しています…", {
+        work(playerText.restoringRom, {
             library.activeMachineId()?.let { id ->
-                require(PlayerMachineCatalog.definitions.any { it.id == id }) { "この機種は現在のPlayerでは選択できません" }
+                require(PlayerMachineCatalog.definitions.any { it.id == id }) { playerText.unavailableModel }
                 createStoredSession(id)
             }
         }, initial = true) { restored ->
@@ -149,10 +158,10 @@ internal class AndroidRomManager(
     }
 
     private fun createStoredSession(id: MachineId): PlayerSession {
-        val bytes = library.load(id) ?: error("保存済みROMが見つかりません")
-        val parsed = PlayerRomDecoder.decode(bytes, id) ?: error("保存済みROMの検証に失敗しました")
+        val bytes = library.load(id) ?: error(playerText.romMissing)
+        val parsed = PlayerRomDecoder.decode(bytes, id) ?: error(playerText.romInvalid)
         return (PlayerSessionFactory.create(parsed, ramMode(id)) as? PlayerSessionCreationResult.Success)?.session
-            ?: error("Sessionを生成できませんでした")
+            ?: error(playerText.sessionError)
     }
 
     private fun <T> work(text: String, operation: () -> T, initial: Boolean = false, complete: (T) -> Unit) {
@@ -166,7 +175,7 @@ internal class AndroidRomManager(
                 listing.getOrNull()?.let { entries = it }
                 result.fold(onSuccess = complete, onFailure = {
                     if (initial) publishState(PlayerScreenState.Failure(PlayerFailureKind.ROM_VALIDATION))
-                    show(RomManagerState.Message(it.message ?: "ROM操作に失敗しました。"))
+                    show(RomManagerState.Message(it.message ?: playerText.romError))
                 })
             }
         }

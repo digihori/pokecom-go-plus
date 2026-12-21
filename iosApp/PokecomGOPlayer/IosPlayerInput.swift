@@ -297,7 +297,7 @@ struct PlayerNativeMenu: UIViewRepresentable {
         let button = InputMenuButton(type: .system)
         button.setImage(UIImage(systemName: "ellipsis"), for: .normal)
         button.tintColor = .white
-        button.accessibilityLabel = "メニュー"; button.accessibilityIdentifier = "playerMenu"
+        button.accessibilityLabel = playerText.menu; button.accessibilityIdentifier = "playerMenu"
         button.showsMenuAsPrimaryAction = true
         button.onOpen = { [weak host] in host?.setInputMenuOpen($0) }
         return button
@@ -308,14 +308,20 @@ struct PlayerNativeMenu: UIViewRepresentable {
             UIAction(title: title, attributes: enabled ? [] : .disabled) { _ in perform() }
         }
         let controls: [UIMenuElement] = [
-            UIMenu(title: "エミュレータ操作", children: [
-                action("Run", enabled: host.status.runState == "PAUSED", host.run),
-                action("Pause", enabled: host.status.runState == "RUNNING", host.pause),
-                action("Reset", host.reset)]),
-            UIMenu(title: "プログラム", children: [action("ロード") { host.openProgram(save: false) }, action("BASICを保存") { host.openProgram(save: true) }, action("マシン語を保存") { host.openProgram(save: true, basic: false) }]),
-            UIMenu(title: "表示", children: [action(host.isControllerDisplay ? "通常表示" : "Controller Display", host.togglePresentation)]),
-            action("ホームへ戻る", host.returnHome)]
-        let modes: [UIMenuElement] = host.operatingModes.isEmpty ? [] : [UIMenu(title: "動作モード", children: host.operatingModes.map { mode in action(mode) { host.setOperatingMode(mode) } })]
+            UIMenu(title: playerText.controls, children: [
+                action(playerText.runAction, enabled: host.status.runState == "PAUSED", host.run),
+                action(playerText.pauseAction, enabled: host.status.runState == "RUNNING", host.pause),
+                action(playerText.resetAction, host.reset)]),
+            UIMenu(title: playerText.programs, children: [action(playerText.load) { host.openProgram(save: false) }, action(playerText.saveBasic) { host.openProgram(save: true) }, action(playerText.saveMachineCode) { host.openProgram(save: true, basic: false) }]),
+            UIMenu(title: playerText.display, children: [
+                UIAction(title: playerText.fullScreen, state: host.fullScreen ? .on : .off) { [weak host] _ in
+                    host?.toggleFullScreen()
+                },
+                UIAction(title: playerText.enlarge, state: host.isControllerDisplay ? .on : .off) { [weak host] _ in
+                    host?.togglePresentation()
+                }]),
+            action(playerText.home, host.returnHome)]
+        let modes: [UIMenuElement] = host.operatingModes.isEmpty ? [] : [UIMenu(title: playerText.mode, children: host.operatingModes.map { mode in action(mode) { host.setOperatingMode(mode) } })]
         view.menu = UIMenu(children: Array(controls.prefix(2)) + modes + Array(controls.dropFirst(2)))
     }
 }
@@ -327,16 +333,16 @@ struct ControllerSettingsPanel: View {
     var body: some View {
         NavigationStack {
             Form {
-                Toggle("コントローラを有効", isOn: Binding(get: { input.enabled }, set: input.setEnabled))
+                Toggle(playerText.enableController, isOn: Binding(get: { input.enabled }, set: input.setEnabled))
                     .accessibilityIdentifier("controllerEnabled")
-                Text("設定は全体で1セットです。変更時に自動保存します。")
-                if input.devices.isEmpty { Text("コントローラ未接続。割当は編集できます。") }
+                Text(playerText.controllerHelp)
+                if input.devices.isEmpty { Text(playerText.noController) }
                 else {
-                    Picker("使用するコントローラ", selection: Binding(get: { input.selectedId ?? "" }, set: input.select)) {
-                        if input.selectedId == nil { Text("選択してください").tag("") }
+                    Picker(playerText.chooseController, selection: Binding(get: { input.selectedId ?? "" }, set: input.select)) {
+                        if input.selectedId == nil { Text(playerText.selectDevice).tag("") }
                         ForEach(input.devices) { Text($0.name).tag($0.id) }
                     }
-                    if input.selectedDevice?.available.isEmpty == true { Text("extendedGamepad非対応のため入力を利用できません。") }
+                    if input.selectedDevice?.available.isEmpty == true { Text(playerText.unsupportedController) }
                 }
                 ScrollView(.horizontal) {
                     ZStack {
@@ -345,9 +351,9 @@ struct ControllerSettingsPanel: View {
                             let point = position(button)
                             Button { editing = button } label: {
                                 VStack(spacing: 2) {
-                                    Text(AppleInputCatalog.shared.buttonLabel(name: button)).font(.caption.bold())
-                                    Text(AppleInputCatalog.shared.keyLabel(name: input.bindings[button])).font(.caption)
-                                    if !input.available(button) { Text("利用不可").font(.caption2) }
+                                    Text(playerText.controllerButton(name: button, label: AppleInputCatalog.shared.buttonLabel(name: button))).font(.caption.bold())
+                                    Text(input.bindings[button].map { AppleInputCatalog.shared.keyLabel(name: $0) } ?? playerText.unassigned).font(.caption)
+                                    if !input.available(button) { Text(playerText.unavailable).font(.caption2) }
                                 }.lineLimit(1).minimumScaleFactor(0.7).frame(width: 64, height: 52)
                                     .background(input.pressed.contains(button) ? Color.green.opacity(0.5) : Color.secondary.opacity(0.15))
                                     .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -356,21 +362,21 @@ struct ControllerSettingsPanel: View {
                         }
                     }.frame(width: 360, height: 322, alignment: .top)
                 }
-                Text("左スティックは十字キーと同じ割当を使います。右スティックの4方向（R↑など）は個別に割り当てられます。設定中は点灯を確認できます。")
-                Text(input.keyboardConnected ? "Physicalキーボード接続中" : "Physicalキーボード未接続")
-                Text("文字変換・IMEは使いません。SHIFT単独、左Control/F1→DEF、Esc→BREAK、Backspace→CLEAR。英数字・矢印・テンキーは物理位置で入力します。")
-            }.navigationTitle("コントローラ設定").navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("戻る") { dismiss() } } }
+                Text(playerText.sticksHelp)
+                Text(input.keyboardConnected ? playerText.keyboardConnected : playerText.keyboardDisconnected)
+                Text(playerText.keyboardHelp)
+            }.navigationTitle(playerText.controllerSettings).navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(playerText.back) { dismiss() } } }
                 .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
                     NavigationStack {
                         List {
-                            Button("未割当") { if let editing { input.bind(editing, to: nil) }; editing = nil }
+                            Button(playerText.unassigned) { if let editing { input.bind(editing, to: nil) }; editing = nil }
                             ForEach(input.keys, id: \.self) { key in
                                 Button(AppleInputCatalog.shared.keyLabel(name: key)) { if let editing { input.bind(editing, to: key) }; editing = nil }
                                     .accessibilityIdentifier("assign_" + key)
                             }
-                        }.navigationTitle("割当キー").navigationBarTitleDisplayMode(.inline)
-                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("戻る") { editing = nil } } }
+                        }.navigationTitle(playerText.assignedKey).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(playerText.back) { editing = nil } } }
                     }
                 }
         }

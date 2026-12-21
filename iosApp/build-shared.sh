@@ -18,7 +18,7 @@ cd "$SRCROOT/.."
 # Static information is copied from this checkout; no runtime/network fetch.
 pgp_information_dir="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/PlayerInformation"
 mkdir -p "$pgp_information_dir/licenses"
-for pgp_document in PLAYER_HELP_IOS.md PLAYER_PRIVACY_POLICY_IOS.md PLAYER_STUDIO_GUIDE.md; do
+for pgp_document in PLAYER_HELP_IOS.md PLAYER_PRIVACY_POLICY_IOS.md PLAYER_STUDIO_GUIDE.md PLAYER_HELP.en.md PLAYER_PRIVACY_POLICY_IOS.en.md PLAYER_STUDIO_GUIDE.en.md; do
     cp "docs/guides/$pgp_document" "$pgp_information_dir/$pgp_document"
 done
 cp LICENSE THIRD_PARTY_NOTICES.md "$pgp_information_dir/"

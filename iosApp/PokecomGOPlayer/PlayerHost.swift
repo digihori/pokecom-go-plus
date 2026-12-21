@@ -2,6 +2,9 @@ import Foundation
 import QuartzCore
 import PgpPlayer
 
+// The bundle declares English and Japanese. iOS resolves per-app language preferences.
+let playerText = PlayerStrings(japanese: Bundle.main.preferredLocalizations.first == "ja")
+
 struct PlayerStatus: Equatable {
     var runState = "PAUSED"
     var operatingMode = "RUN"
@@ -70,6 +73,7 @@ final class PlayerHost: ObservableObject {
     private(set) var status = PlayerStatus()
     @Published private(set) var lcd: PlayerDisplayFrame?
     @Published private(set) var pressedKeys: Set<String> = []
+    @Published private(set) var fullScreen = false
     @Published private(set) var presentationMode: PresentationMode = .fullDevice
     @Published private(set) var inputEpoch = 0
     private var player: ApplePlayerFacade?
@@ -209,7 +213,7 @@ final class PlayerHost: ObservableObject {
     var machine: AppleMachineInfo { player?.machine ?? selectedMachine }
     var selectedRomSourceName: String? {
         guard hasSavedRom else { return nil }
-        return player?.machine.romId == selectedMachine.romId ? romSourceName : "登録済み"
+        return player?.machine.romId == selectedMachine.romId ? romSourceName : playerText.installed
     }
     func supportsRamUnlock(_ id: String) -> Bool {
         ["pc-1250", "pc-1251", "pc-1255", "pc-1260", "pc-1261", "pc-1401", "pc-1402"].contains(id)
@@ -227,7 +231,7 @@ final class PlayerHost: ObservableObject {
     }
     func isRunningSeries(_ id: String) -> Bool { player?.machine.romId == AppleMachineCatalog.shared.find(id: id)?.romId }
     func sourceName(_ id: String) -> String {
-        isRunningSeries(id) ? (romSourceName ?? "Session") : (hasRom(id) ? "登録済み" : "ROM未登録")
+        isRunningSeries(id) ? (romSourceName ?? "Session") : (hasRom(id) ? playerText.installed : playerText.notInstalled)
     }
     func playMachine(_ id: String) {
         requestMachineSelection(id)
@@ -272,6 +276,8 @@ final class PlayerHost: ObservableObject {
         self.frames = frames
         self.machinePreferences = machinePreferences
         self.homeLayout = machinePreferences.homeLayout
+        self.fullScreen = machinePreferences.fullScreen
+        self.presentationMode = machinePreferences.enlarged ? .controllerDisplay : .fullDevice
         self.modelSelections = Dictionary(uniqueKeysWithValues: AppleMachineCatalog.shared.homeMachines.map { ($0.id, machinePreferences.model(for: $0.id)) })
         let selection = machinePreferences.selectedMachineId ?? romStore.machineId
         self.selectedMachineId = selection
@@ -543,6 +549,13 @@ final class PlayerHost: ObservableObject {
     func togglePresentation() {
         releaseAllKeys()
         presentationMode = presentationMode.toggleControllerDisplay()
+        machinePreferences.enlarged = isControllerDisplay
+    }
+
+    func toggleFullScreen() {
+        releaseAllKeys()
+        fullScreen.toggle()
+        machinePreferences.fullScreen = fullScreen
     }
 
     func openRomPanel() {
@@ -562,15 +575,15 @@ final class PlayerHost: ObservableObject {
         awaitingReplacement = false
         awaitingDeletion = false
         romMessage = selectedMachine.supportsLegacyRom
-            ? "\(selectedMachine.displayName)のpgromまたは\(selectedMachine.legacyRomSizes)の単体ROMを選択してください。"
-            : "\(selectedMachine.displayName)のpgromを選択してください。内部ROMと全バンクを含むpackageをStudioで作成できます。"
+            ? (playerText.japanese ? "\(selectedMachine.displayName)のpgromまたは\(selectedMachine.legacyRomSizes)の単体ROMを選択してください。" : "Choose a pgrom for \(selectedMachine.displayName) or a single ROM file (\(selectedMachine.legacyRomSizes)).")
+            : (playerText.japanese ? "\(selectedMachine.displayName)のpgromを選択してください。内部ROMと全バンクを含むpackageをStudioで作成できます。" : "Choose a pgrom for \(selectedMachine.displayName). Studio can package the internal ROM and all banks.")
         romPanelOpen = true
         pickerPresented = true
     }
 
     func cancelRomPicker() {
         pickerPresented = false
-        romMessage = "取込みをキャンセルしました。"
+        romMessage = playerText.importCanceled
     }
 
     func importRom(_ url: URL) {
@@ -584,7 +597,7 @@ final class PlayerHost: ObservableObject {
         let read = readRom
         canCancelRomRead = true
         isBusy = true
-        romMessage = "ROMを検証しています…"
+        romMessage = playerText.checkingRom
         romQueue.async { [weak self] in
             let result = Result { try read(url) }
             DispatchQueue.main.async {
@@ -595,9 +608,9 @@ final class PlayerHost: ObservableObject {
                     self.preparedRom = try IosRomCodec.prepare(result.get(), machineId: self.selectedMachineId, ramUnlocked: self.ramUnlocked(self.selectedMachineId))
                     if self.hasSession || FileManager.default.fileExists(atPath: self.romStore.recordURL.path) {
                         self.awaitingReplacement = true
-                        self.romMessage = "ROMを置換します。現在のRAMとロード済みプログラムは失われます。"
+                        self.romMessage = playerText.confirmReplace
                     } else { self.confirmRomInstall() }
-                } catch { self.romMessage = "取込みに失敗しました。\n\(error.localizedDescription)\n現在のROM・Sessionは保持しています。" }
+                } catch { self.romMessage = (playerText.japanese ? "取込みに失敗しました。\n\(error.localizedDescription)\n現在のROM・Sessionは保持しています。" : "Import failed.\n\(error.localizedDescription)\nThe current ROM and session are unchanged.") }
             }
         }
     }
@@ -611,7 +624,7 @@ final class PlayerHost: ObservableObject {
         isBusy = false
         preparedRom = nil
         pause()
-        romMessage = "取込みをキャンセルしました。"
+        romMessage = playerText.importCanceled
     }
 
     func confirmRomInstall() {
@@ -619,7 +632,7 @@ final class PlayerHost: ObservableObject {
         let archive = prepared.archive, name = prepared.sourceName, store = romStore
         awaitingReplacement = false
         isBusy = true
-        romMessage = "ROMを保存しています…"
+        romMessage = playerText.savingRom
         romQueue.async { [weak self] in
             let result = Result { try store.install(archive: archive, sourceName: name) }
             DispatchQueue.main.async {
@@ -638,13 +651,13 @@ final class PlayerHost: ObservableObject {
                     self.hasEnteredPlayer = false
                     self.romSourceName = name
                     self.preparedRom = nil
-                    self.romMessage = prepared.unlistedCount == 0 ? "ROMを登録しました。" : "ROMを登録しました（未使用entry \(prepared.unlistedCount)件）。"
+                    self.romMessage = prepared.unlistedCount == 0 ? playerText.romInstalled : (playerText.japanese ? "ROMを登録しました（未使用entry \(prepared.unlistedCount)件）。" : "ROM installed. Unused entries: \(prepared.unlistedCount).")
                     self.romPanelOpen = false
                     self.refresh()
                     self.requestAutomaticRun()
                 case .failure(let error):
                     self.preparedRom = nil
-                    self.romMessage = "保存に失敗しました。現在のROMは保持しています。\n\(error.localizedDescription)"
+                    self.romMessage = (playerText.japanese ? "保存に失敗しました。現在のROMは保持しています。\n\(error.localizedDescription)" : "Save failed. The current ROM is unchanged.\n\(error.localizedDescription)")
                 }
             }
         }
@@ -655,7 +668,7 @@ final class PlayerHost: ObservableObject {
         preparedRom = nil
         awaitingReplacement = false
         awaitingDeletion = false
-        romMessage = "変更をキャンセルしました。"
+        romMessage = playerText.changeCanceled
     }
 
     func requestRomDeletion() {
@@ -663,7 +676,7 @@ final class PlayerHost: ObservableObject {
         pause()
         awaitingDeletion = true
         awaitingReplacement = false
-        romMessage = "保存ROMを削除します。現在のSession・RAMも破棄します。"
+        romMessage = playerText.confirmDelete
     }
 
     func confirmRomDeletion() {
@@ -689,8 +702,8 @@ final class PlayerHost: ObservableObject {
                         self.romSourceName = nil
                     }
                     self.showHome = true
-                    self.romMessage = "ROMを削除しました。"
-                case .failure(let error): self.romMessage = "削除できませんでした。\n\(error.localizedDescription)"
+                    self.romMessage = playerText.deleted
+                case .failure(let error): self.romMessage = (playerText.japanese ? "削除できませんでした。\n\(error.localizedDescription)" : "Delete failed.\n\(error.localizedDescription)")
                 }
             }
         }
@@ -709,7 +722,7 @@ final class PlayerHost: ObservableObject {
         let id = modelId ?? machinePreferences.runningMachineId ?? selectedMachineId
         let store = IosRomStore(root: romStore.root, machineId: id, write: romStore.write)
         isBusy = true
-        romMessage = "保存ROMを確認しています…"
+        romMessage = playerText.checkingSavedRom
         romQueue.async { [weak self] in
             let result = Result { try store.load() }
             DispatchQueue.main.async {
@@ -727,12 +740,12 @@ final class PlayerHost: ObservableObject {
                         self.homeShouldRun = true
                         self.hasEnteredPlayer = false
                         self.romSourceName = restored.sourceName
-                        self.romMessage = "保存ROMを復元しました。"
+                        self.romMessage = playerText.restored
                         self.refresh()
                         self.requestAutomaticRun()
                         if enter { self.enterPlayerNow() }
-                    } else { self.romMessage = "\(self.machine.displayName)のROMを登録してください。" }
-                } catch { self.romMessage = "保存ROMを復元できませんでした。\n\(error.localizedDescription)" }
+                    } else { self.romMessage = (playerText.japanese ? "\(self.machine.displayName)のROMを登録してください。" : "Install a ROM for \(self.machine.displayName).") }
+                } catch { self.romMessage = (playerText.japanese ? "保存ROMを復元できませんでした。\n\(error.localizedDescription)" : "Could not restore the saved ROM.\n\(error.localizedDescription)") }
             }
         }
     }
@@ -810,7 +823,7 @@ final class PlayerHost: ObservableObject {
         programSaveBasic = basic
         programSaving = save
         if save { programFileName = machine.id + "-program" }
-        programMessage = save ? (basic ? "現在のBASICを保存します。" : "現在のメモリをDMP形式で保存します。") : "bas／dmp／hex／ihxを選択してください。"
+        programMessage = save ? (basic ? playerText.saveCurrentBasic : playerText.saveCurrentDump) : playerText.programTypes
         programIssue = nil
         if save && basic, case .failure(let issue) = basicExportBytes(from: player) {
             programIssue = issue
@@ -828,7 +841,7 @@ final class PlayerHost: ObservableObject {
         guard programSource === player, !programBusy else { return }
         pause()
         programIssue = nil
-        programMessage = "bas／dmp／hex／ihxを選択してください。"
+        programMessage = playerText.programTypes
         awaitingProgramSelection = true
         programDocument = .importing
     }
@@ -836,7 +849,7 @@ final class PlayerHost: ObservableObject {
     func cancelProgramPicker() {
         awaitingProgramSelection = false
         programDocument = nil
-        programMessage = "ロードをキャンセルしました。"
+        programMessage = playerText.loadCanceled
     }
 
     func importProgram(_ url: URL) {
@@ -849,7 +862,7 @@ final class PlayerHost: ObservableObject {
         let sourceId = ObjectIdentifier(source)
         programBusy = true
         programIssue = nil
-        programMessage = "読み込み・検証しています…"
+        programMessage = playerText.validating
         programQueue.async { [weak self] in
             let result = Result { try read(url) }
             // Parsing owns copied bytes and does not touch the Session.
@@ -869,7 +882,7 @@ final class PlayerHost: ObservableObject {
                     if let error = source.loadProgram(input: input) { self.programIssue = .shared(error); return }
                     self.refresh()
                     self.closeProgram()
-                    self.pendingProgramLoadMessage = "\(file.name) をロードしました。"
+                    self.pendingProgramLoadMessage = (playerText.japanese ? "\(file.name) をロードしました。" : "Loaded \(file.name).")
                     self.requestAutomaticRun()
                 }
             }
@@ -916,7 +929,7 @@ final class PlayerHost: ObservableObject {
         programGeneration += 1
         let ticket = programGeneration
         programBusy = true
-        programMessage = "保存データを準備しています…"
+        programMessage = playerText.preparing
         programQueue.async { [weak self] in
             let output = Result { () -> URL in
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("program-export-" + UUID().uuidString)
@@ -937,7 +950,7 @@ final class PlayerHost: ObservableObject {
                 case .success(let url):
                     self.exportURL = url
                     self.programDocument = .exporting(url)
-                    self.programMessage = "保存先を選択してください。"
+                    self.programMessage = playerText.chooseLocation
                 case .failure(let error): self.setProgramFailure(error)
                 }
             }
@@ -946,7 +959,7 @@ final class PlayerHost: ObservableObject {
 
     func finishProgramExport(saved: Bool) {
         programDocument = nil
-        programMessage = saved ? "ファイルへセーブしました。クラウド同期の完了を示すものではありません。" : "セーブをキャンセルしました。"
+        programMessage = saved ? playerText.saved : playerText.saveCanceled
         cleanupProgramExport()
         if saved { closeProgram() }
         else { restoreSaveIntent() }
@@ -1031,12 +1044,20 @@ final class PlayerHost: ObservableObject {
 /// Selection and running identity are separate; no RAM or firmware is stored in preferences.
 enum PlayerHomeLayout: String, CaseIterable {
     case tiles, list
-    var label: String { self == .tiles ? "タイル" : "リスト" }
+    var label: String { self == .tiles ? playerText.tiles : playerText.listLayout }
 }
 
 final class IosMachinePreferences {
     private let defaults: UserDefaults?
     init(defaults: UserDefaults? = nil) { self.defaults = defaults }
+    var fullScreen: Bool {
+        get { defaults?.bool(forKey: "display.fullScreen") ?? false }
+        set { defaults?.set(newValue, forKey: "display.fullScreen") }
+    }
+    var enlarged: Bool {
+        get { defaults?.bool(forKey: "display.enlarged") ?? false }
+        set { defaults?.set(newValue, forKey: "display.enlarged") }
+    }
     var homeLayout: PlayerHomeLayout {
         get { defaults?.string(forKey: "home.layout").flatMap(PlayerHomeLayout.init(rawValue:)) ?? .tiles }
         set { defaults?.set(newValue.rawValue, forKey: "home.layout") }

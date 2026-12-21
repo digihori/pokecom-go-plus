@@ -17,17 +17,17 @@ internal fun PlayerSetupGuide() {
     val uriHandler = LocalUriHandler.current
     var error by remember { mutableStateOf(false) }
     Column {
-        Text("ROMは同梱していません。準備・登録の手順はこちら。")
+        Text(playerText.setupHelp)
         OutlinedButton(onClick = {
             error = false
             runCatching {
                 uriHandler.openUri("https://digihori.github.io/pokecom-go-plus/player/")
             }.onFailure { error = true }
         }) {
-            Text("はじめに・ROMの準備方法 / Setup guide（外部）")
+            Text(playerText.setupGuide)
         }
         if (error) {
-            Text("外部リンクを開けませんでした。ブラウザの設定を確認してください。",
+            Text(playerText.linkError,
                 color = MaterialTheme.colorScheme.error)
         }
     }

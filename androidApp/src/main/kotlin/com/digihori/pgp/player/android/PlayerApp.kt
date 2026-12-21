@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.union
@@ -63,6 +64,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +113,14 @@ import com.digihori.pgp.player.skin.SkinSize
 // Shared with the ROM-free debug geometry probe.
 internal val PlayerTitleBarHeight = 56.dp
 
+internal fun Modifier.playerSkinPadding(immersive: Boolean, mode: PresentationMode): Modifier = when {
+    !immersive -> padding(top = PlayerTitleBarHeight)
+    mode == PresentationMode.CONTROLLER_DISPLAY -> this
+    // The parent already consumes any display cutout inset on each side.
+    else -> windowInsetsPadding(WindowInsets(left = 12.dp, right = 12.dp))
+}
+
+
 @Composable
 internal fun PlayerApp(
     screenState: PlayerScreenState,
@@ -148,6 +158,8 @@ internal fun PlayerApp(
     trialKeyboardRevision: Int = 0,
     onOpenTrial: () -> Unit = {},
     onCloseTrial: () -> Unit = {},
+    fullScreen: Boolean = false,
+    onToggleFullScreen: () -> Unit = {},
 ) {
     // Keep each home layout's position while the emulator replaces the home composition.
     val homeTileState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
@@ -157,7 +169,8 @@ internal fun PlayerApp(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars)),
+                    .windowInsetsPadding(if (fullScreen) WindowInsets.displayCutout else
+                        WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (trialSession != null) {
@@ -192,6 +205,8 @@ internal fun PlayerApp(
                         onSaveMemory = onSaveMemory,
                         onMenuVisibilityChange = onMenuVisibilityChange,
                         onHome = onHome,
+                        fullScreen = fullScreen,
+                        onToggleFullScreen = onToggleFullScreen,
                     )
                 }
                 if (trialSession == null && (showHome || screenState !is PlayerScreenState.Emulator)) {
@@ -285,6 +300,7 @@ private fun FailureScreen(
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun EmulatorScreen(
     machineId: MachineId,
     runState: PlayerRunState,
@@ -305,8 +321,21 @@ private fun EmulatorScreen(
     onSaveMemory: () -> Unit = {},
     onMenuVisibilityChange: (Boolean) -> Unit = {},
     onHome: () -> Unit = {},
+    fullScreen: Boolean = false,
+    onToggleFullScreen: () -> Unit = {},
 ) {
     val skin = remember(machineId) { PlayerSkinCatalog.forMachine(machineId)?.withUpdatedKeyLayout()?.withFixedModeIndicators() }
+    val immersive = fullScreen && skin != null && displayFrame != null
+    var titleVisible by remember(machineId, immersive) { mutableStateOf(false) }
+    var revealedBySwipe by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var activity by remember { mutableStateOf(0) }
+    LaunchedEffect(titleVisible, menuOpen, activity) {
+        if (titleVisible && !menuOpen) {
+            delay(3000)
+            titleVisible = false
+        }
+    }
     val quickModes = MachineCatalog.require(machineId).family in setOf(MachineFamily.PC_1245, MachineFamily.PC_1251, MachineFamily.PC_1261) &&
         supportedOperatingModes.containsAll(setOf(OperatingMode.RUN, OperatingMode.PROGRAM))
     Box(modifier = Modifier.fillMaxSize()) {
@@ -321,7 +350,12 @@ private fun EmulatorScreen(
                 keyboard = keyboard,
                 onKeyPress = onKeyPress,
                 onKeyRelease = onKeyRelease,
-                modifier = Modifier.fillMaxSize().padding(top = PlayerTitleBarHeight),
+                modifier = Modifier.fillMaxSize().playerSkinPadding(immersive, presentationMode),
+                onTitleGesture = if (!immersive) null else { swipe ->
+                    revealedBySwipe = swipe
+                    titleVisible = swipe || !titleVisible
+                    activity++
+                },
             )
         } else {
             if (keyboard == null) {
@@ -335,27 +369,33 @@ private fun EmulatorScreen(
                 }
             }
         }
-        PlayerMenu(
+        if (!immersive || titleVisible || menuOpen) PlayerMenu(
+            fullScreen = fullScreen,
+            onToggleFullScreen = onToggleFullScreen,
             runState = runState,
             presentationMode = presentationMode,
             operatingMode = operatingMode,
             supportedOperatingModes = supportedOperatingModes,
             showPresentationMode = skin != null,
-            onRun = onRun,
-            onPause = onPause,
+            onRun = { activity++; onRun() },
+            onPause = { activity++; onPause() },
             onReset = onReset,
             onTogglePresentationMode = onTogglePresentationMode,
-            onOperatingModeChange = onOperatingModeChange,
+            onOperatingModeChange = { activity++; onOperatingModeChange(it) },
             onLoadProgram = onLoadProgram,
             onSaveProgram = onSaveProgram,
             onSaveMemory = onSaveMemory,
-            onMenuVisibilityChange = onMenuVisibilityChange,
+            onMenuVisibilityChange = { menuOpen = it; onMenuVisibilityChange(it) },
             onHome = onHome,
             quickModes = quickModes,
             showOperatingModes = MachineCatalog.require(machineId).family in setOf(
                 MachineFamily.PC_1245, MachineFamily.PC_1251, MachineFamily.PC_1261),
             machineTitle = MachineCatalog.require(machineId).displayName,
-            modifier = Modifier.fillMaxSize(),
+            // A top swipe can also reveal transient OS bars. Older Android versions
+            // may report zero insets while those bars overlay an immersive window.
+            modifier = if (immersive && revealedBySwipe) Modifier.fillMaxSize().windowInsetsPadding(
+                WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets(left = 48.dp, top = 32.dp, right = 48.dp))
+            ) else Modifier.fillMaxSize(),
         )
     }
 }
@@ -374,9 +414,9 @@ private fun PlayerRunStatus(
                 if (runState == PlayerRunState.RUNNING) onPause() else onRun()
             }.semantics {
                 contentDescription = when (runState) {
-                    PlayerRunState.RUNNING -> "CPU実行中、タップでPAUSE"
-                    PlayerRunState.PAUSED -> "CPU停止中、タップでRUN"
-                    PlayerRunState.FAULTED -> "CPUエラー停止、メニューからResetしてください"
+                    PlayerRunState.RUNNING -> playerText.cpuRunning
+                    PlayerRunState.PAUSED -> playerText.cpuPaused
+                    PlayerRunState.FAULTED -> playerText.cpuFault
                 }
             },
         color = Color(0xFFE8E8E8),
@@ -384,9 +424,9 @@ private fun PlayerRunStatus(
     ) {
         Text(
             text = when (runState) {
-                PlayerRunState.RUNNING -> "● RUNNING"
-                PlayerRunState.PAUSED -> "Ⅱ PAUSED"
-                PlayerRunState.FAULTED -> "! FAULTED"
+                PlayerRunState.RUNNING -> "● ${playerText.cpuState(runState.name)}"
+                PlayerRunState.PAUSED -> "Ⅱ ${playerText.cpuState(runState.name)}"
+                PlayerRunState.FAULTED -> "! ${playerText.cpuState(runState.name)}"
             },
             color = if (runState == PlayerRunState.RUNNING) Color(0xFF205B35) else Color(0xFF263238),
             style = MaterialTheme.typography.labelMedium,
@@ -421,6 +461,8 @@ private fun PlayerMenu(
     quickModes: Boolean = false,
     showOperatingModes: Boolean = false,
     machineTitle: String? = null,
+    fullScreen: Boolean = false,
+    onToggleFullScreen: () -> Unit = {},
 ) {
     var expanded by remember { mutableStateOf(false) }
     var section by remember { mutableStateOf<String?>(null) }
@@ -484,43 +526,47 @@ private fun PlayerMenu(
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(8.dp)) {
                     if (section == null) {
                         if (homeMenu) {
-                            MenuEntry("設定  ›") { section = "設定" }
-                            MenuEntry("ヘルプ・情報  ›") { section = "ヘルプ・情報" }
+                            MenuEntry(playerText.settings + "  ›") { section = playerText.settings }
+                            MenuEntry(playerText.help + "  ›") { section = playerText.help }
                         } else {
-                            MenuEntry("エミュレータ操作  ›") { section = "エミュレータ操作" }
-                            MenuEntry("プログラム  ›") { section = "プログラム" }
-                            if (showOperatingModes) MenuEntry("動作モード  ›") { section = "動作モード" }
-                            if (showPresentationMode) MenuEntry("表示  ›") { section = "表示" }
-                            MenuEntry("ホームへ戻る") { close(); onHome() }
+                            MenuEntry(playerText.controls + "  ›") { section = playerText.controls }
+                            MenuEntry(playerText.programs + "  ›") { section = playerText.programs }
+                            if (showOperatingModes) MenuEntry(playerText.mode + "  ›") { section = playerText.mode }
+                            if (showPresentationMode) MenuEntry(playerText.display + "  ›") { section = playerText.display }
+                            MenuEntry(playerText.home) { close(); onHome() }
                         }
                     } else {
-                        MenuEntry("‹ 戻る") { section = null }
+                        MenuEntry(playerText.backLink) { section = null }
                         Text(section.orEmpty(), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(12.dp))
                         when (section) {
-                            "設定" -> {
-                                MenuEntry("ROM管理") { close(); onManageRom() }
-                                MenuEntry("CPU速度") { close(); onPlaybackSettings("speed") }
-                                MenuEntry("サウンド") { close(); onPlaybackSettings("sound") }
-                                MenuEntry("コントローラ設定") { close(); onControllerSettings() }
+                            playerText.settings -> {
+                                MenuEntry(playerText.manageRoms) { close(); onManageRom() }
+                                MenuEntry(playerText.cpuSpeed) { close(); onPlaybackSettings("speed") }
+                                MenuEntry(playerText.sound) { close(); onPlaybackSettings("sound") }
+                                MenuEntry(playerText.controllerSettings) { close(); onControllerSettings() }
                             }
-                            "エミュレータ操作" -> {
-                                MenuEntry(stringResource(R.string.run_emulator), runState == PlayerRunState.PAUSED) { close(); onRun() }
-                                MenuEntry(stringResource(R.string.pause_emulator), runState == PlayerRunState.RUNNING) { close(); onPause() }
-                                MenuEntry(stringResource(R.string.reset_emulator)) { close(); onReset() }
+                            playerText.controls -> {
+                                MenuEntry(playerText.runAction, runState == PlayerRunState.PAUSED) { close(); onRun() }
+                                MenuEntry(playerText.pauseAction, runState == PlayerRunState.RUNNING) { close(); onPause() }
+                                MenuEntry(playerText.resetAction) { close(); onReset() }
                             }
-                            "プログラム" -> {
-                                MenuEntry("ロード") { close(); onLoadProgram() }
-                                MenuEntry("BASICを保存") { close(); onSaveProgram() }
-                                MenuEntry("マシン語を保存") { close(); onSaveMemory() }
+                            playerText.programs -> {
+                                MenuEntry(playerText.load) { close(); onLoadProgram() }
+                                MenuEntry(playerText.saveBasic) { close(); onSaveProgram() }
+                                MenuEntry(playerText.saveMachineCode) { close(); onSaveMemory() }
                             }
-                            "ヘルプ・情報" -> listOf("Playerとは", "Studioについて", "プライバシーポリシー", "バージョン・ライセンス").forEach { label ->
+                            playerText.help -> listOf(playerText.aboutPlayer, playerText.aboutStudio, playerText.privacy, playerText.licenses).forEach { label ->
                                 MenuEntry(label) { close(); onInformation(label) }
                             }
-                            "動作モード" -> if (showOperatingModes) OperatingMode.entries.filter { it in supportedOperatingModes }.forEach { mode ->
+                            playerText.mode -> if (showOperatingModes) OperatingMode.entries.filter { it in supportedOperatingModes }.forEach { mode ->
                                 MenuEntry("${if (mode == operatingMode) "✓ " else ""}${mode.shortLabel()}", mode != operatingMode) { close(); onOperatingModeChange(mode) }
                             }
-                            "表示" -> MenuEntry(stringResource(if (presentationMode == PresentationMode.CONTROLLER_DISPLAY)
-                                R.string.show_full_device else R.string.enlarge_display)) { close(); onTogglePresentationMode() }
+                            playerText.display -> {
+                                MenuEntry(if (fullScreen) "✓ " + playerText.fullScreen else playerText.fullScreen) { close(); onToggleFullScreen() }
+                                val enlarged = presentationMode == PresentationMode.CONTROLLER_DISPLAY
+                                val label = playerText.enlarge
+                                MenuEntry(if (enlarged) "✓ $label" else label) { close(); onTogglePresentationMode() }
+                            }
                         }
                     }
                 }
@@ -559,7 +605,7 @@ private fun RunProButton(
             enabled = enabled,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
             modifier = Modifier.size(48.dp).focusProperties { canFocus = false }
-                .semantics { contentDescription = "動作モード $label、タップで${next}へ切替" },
+                .semantics { contentDescription = (if (playerText.japanese) "動作モード $label、タップで${next}へ切替" else "Mode $label. Tap to switch to ${next}.") },
         ) {
             Text(label, color = Color.White, maxLines = 1)
         }
@@ -598,12 +644,12 @@ private fun Pc1245TrialScreen(session: Pc1245TrialSession, keyboardRevision: Int
                 Modifier.fillMaxSize().padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("PC-1245 体験モード", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Text(playerText.trial, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 RunProButton(session.operatingMode, onClick = {
                     session.toggleOperatingMode()
                     display = session.displayFrame()
                 })
-                TextButton(onClick = onClose) { Text("ホームへ戻る") }
+                TextButton(onClick = onClose) { Text(playerText.home) }
             }
         }
         SkinnedDevice(
@@ -633,6 +679,7 @@ private fun SkinnedDevice(
     onKeyRelease: (String) -> Unit,
     modifier: Modifier = Modifier,
     lcdDescription: String? = null,
+    onTitleGesture: ((Boolean) -> Unit)? = null,
 ) {
     val source = when (presentationMode) {
         PresentationMode.FULL_DEVICE -> skin.fullDeviceRegion
@@ -672,9 +719,36 @@ private fun SkinnedDevice(
                 mode = presentationMode,
             ),
         )
+        val titleGesture by rememberUpdatedState(onTitleGesture)
+        val gestures = if (onTitleGesture == null) Modifier else Modifier.pointerInput(skin.id, presentationMode, maxWidth, maxHeight) {
+            val panel = skin.lcdPanelRegion
+            val lcd = androidx.compose.ui.geometry.Rect(
+                placement.screenX(panel.x).dp.toPx(), placement.screenY(panel.y).dp.toPx(),
+                placement.screenX(panel.right).dp.toPx(), placement.screenY(panel.bottom).dp.toPx())
+            awaitEachGesture {
+                // Observe unclaimed touches without consuming the keyboard's pointer events.
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val start = down.position
+                if (start !in lcd && start.y > 64.dp.toPx()) return@awaitEachGesture
+                var tap = start in lcd
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.singleOrNull() ?: break
+                    if (change.isConsumed || change.id != down.id) break
+                    val delta = change.position - start
+                    if (delta.getDistance() > 10.dp.toPx()) tap = false
+                    if (!change.pressed) {
+                        if (start.y <= 64.dp.toPx() && delta.y >= 40.dp.toPx() && delta.y > kotlin.math.abs(delta.x))
+                            titleGesture?.invoke(true)
+                        else if (tap) titleGesture?.invoke(false)
+                        break
+                    }
+                }
+            }
+        }
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxSize().then(gestures)
                 .semantics { contentDescription = skinDescription },
         ) {
             Canvas(

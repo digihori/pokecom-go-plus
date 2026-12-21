@@ -34,7 +34,7 @@ internal fun ProgramDialogs(io: AndroidProgramIo) {
         is ProgramDialogState.Message -> AlertDialog(
             onDismissRequest = io::dismiss, title = { Text(state.title) },
             text = { Text(state.text, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) },
-            confirmButton = { TextButton(onClick = io::dismiss) { Text("閉じる") } },
+            confirmButton = { TextButton(onClick = io::dismiss) { Text(playerText.closeButton) } },
         )
     }
 }
@@ -42,10 +42,10 @@ internal fun ProgramDialogs(io: AndroidProgramIo) {
 @Composable
 private fun SaveProgramDialog(io: AndroidProgramIo) {
     AlertDialog(
-        onDismissRequest = io::dismiss, title = { Text("BASICをセーブ") },
-        text = { Text("現在のBASICプログラムをファイルに保存します。") },
-        confirmButton = { TextButton(onClick = io::exportBasic) { Text("ファイルへセーブ") } },
-        dismissButton = { TextButton(onClick = io::dismiss) { Text("キャンセル") } },
+        onDismissRequest = io::dismiss, title = { Text(playerText.saveBasicFile) },
+        text = { Text(playerText.saveBasicHelp) },
+        confirmButton = { TextButton(onClick = io::exportBasic) { Text(playerText.saveToFile) } },
+        dismissButton = { TextButton(onClick = io::dismiss) { Text(playerText.cancel) } },
     )
 }
 
@@ -73,14 +73,14 @@ internal fun MemorySaveDialog(
             val inputWidth = maxOf(maxWidth - 24.dp, 540.dp)
             val showTitle = maxHeight >= 240.dp
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (showTitle) Text("マシン語を保存", style = MaterialTheme.typography.titleLarge)
+                if (showTitle) Text(playerText.saveMachineCode, style = MaterialTheme.typography.titleLarge)
                 Box(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())
                     .horizontalScroll(rememberScrollState())) {
                 Row(Modifier.width(inputWidth), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        AddressPadTarget("開始", addresses.start, editingStart, { editingStart = true }, Modifier.fillMaxWidth())
-                        AddressPadTarget("終了", addresses.end, !editingStart, { editingStart = false }, Modifier.fillMaxWidth())
-                        Text(if (valid) "${end!! - start!! + 1} bytes（終了を含む）" else "0000〜FFFF・開始≦終了",
+                        AddressPadTarget(playerText.startAddress, addresses.start, editingStart, { editingStart = true }, Modifier.fillMaxWidth())
+                        AddressPadTarget(playerText.endAddress, addresses.end, !editingStart, { editingStart = false }, Modifier.fillMaxWidth())
+                        Text(if (valid) (if (playerText.japanese) "${end!! - start!! + 1} bytes（終了を含む）" else "${end!! - start!! + 1} bytes (inclusive)") else playerText.addressRange,
                             style = MaterialTheme.typography.bodySmall)
                     }
                     Column(Modifier.weight(1.25f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -106,18 +106,18 @@ internal fun MemorySaveDialog(
                     Column(Modifier.width(64.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         OutlinedButton(onClick = {
                             if (editingStart) addresses.start = addresses.start.dropLast(1) else addresses.end = addresses.end.dropLast(1)
-                        }, modifier = Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "1文字削除" },
+                        }, modifier = Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = playerText.backspace },
                             contentPadding = PaddingValues(0.dp)) { Text("⌫") }
                         OutlinedButton(onClick = { if (editingStart) addresses.start = "" else addresses.end = "" },
                             modifier = Modifier.fillMaxWidth().height(48.dp),
-                            contentPadding = PaddingValues(0.dp)) { Text("クリア", style = MaterialTheme.typography.labelMedium) }
+                            contentPadding = PaddingValues(0.dp)) { Text(playerText.clearInput, style = MaterialTheme.typography.labelMedium) }
                     }
                 }
                 }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = onDismiss) { Text("キャンセル") }
-                    TextButton(enabled = valid, onClick = { onSave(start!!, end!!) }) { Text("保存") }
+                    TextButton(onClick = onDismiss) { Text(playerText.cancel) }
+                    TextButton(enabled = valid, onClick = { onSave(start!!, end!!) }) { Text(playerText.save) }
                 }
             }
             }
@@ -150,42 +150,42 @@ internal fun parseSaveAddress(text: String): Int? =
 private fun hexAddress(value: Int): String = value.toString(16).uppercase().padStart(4, '0')
 
 internal fun PlayerProgramError.userMessage(): String = when (this) {
-    PlayerProgramError.NotPaused -> "実行を停止してから操作してください。"
-    PlayerProgramError.WrongMachine -> "選択時と現在の機種が異なります。再選択してください。"
-    PlayerProgramError.InvalidUtf8 -> "UTF-8テキストとして読み込めません。"
-    PlayerProgramError.EmptyDump -> "ダンプにデータがありません。"
-    PlayerProgramError.InvalidRange -> "保存するアドレス範囲が不正です。"
-    is PlayerProgramError.NonRam -> "${hexAddress(address)}はプログラム用RAMではありません。"
-    is PlayerProgramError.BasicOverlap -> "${hexAddress(address)}が現在のBASIC領域または管理ポインタと重なっています。"
+    PlayerProgramError.NotPaused -> playerText.pauseFirst
+    PlayerProgramError.WrongMachine -> playerText.reselectModel
+    PlayerProgramError.InvalidUtf8 -> playerText.invalidUtf8
+    PlayerProgramError.EmptyDump -> playerText.noData
+    PlayerProgramError.InvalidRange -> playerText.rangeError
+    is PlayerProgramError.NonRam -> (if (playerText.japanese) "${hexAddress(address)}はプログラム用RAMではありません。" else "${hexAddress(address)} is outside program RAM.")
+    is PlayerProgramError.BasicOverlap -> (if (playerText.japanese) "${hexAddress(address)}が現在のBASIC領域または管理ポインタと重なっています。" else "${hexAddress(address)} overlaps BASIC or its management pointers.")
     is PlayerProgramError.DumpParse -> when (val issue = error) {
-        PgpMemoryDumpError.Empty -> "ダンプにデータがありません。"
-        is PgpMemoryDumpError.Syntax -> "${issue.line}行 ${issue.column}列: ${issue.message}"
-        is PgpMemoryDumpError.AddressOverflow -> "${issue.line}行: データがFFFFを超えています。"
-        is PgpMemoryDumpError.Overlap -> "${issue.line}行と${issue.previousLine}行の${hexAddress(issue.address)}が重複しています。"
+        PgpMemoryDumpError.Empty -> playerText.noData
+        is PgpMemoryDumpError.Syntax -> (if (playerText.japanese) "${issue.line}行 ${issue.column}列: ${issue.message}" else "Line ${issue.line}, column ${issue.column}: ${issue.message}")
+        is PgpMemoryDumpError.AddressOverflow -> (if (playerText.japanese) "${issue.line}行: データがFFFFを超えています。" else "Line ${issue.line}: Data extends past FFFF.")
+        is PgpMemoryDumpError.Overlap -> (if (playerText.japanese) "${issue.line}行と${issue.previousLine}行の${hexAddress(issue.address)}が重複しています。" else "Lines ${issue.previousLine} and ${issue.line} overlap at ${hexAddress(issue.address)}.")
     }
     is PlayerProgramError.BasicCompile -> when (val issue = error) {
-        BasicProgramCompileError.InvalidUtf8 -> "UTF-8テキストとして読み込めません。"
-        is BasicProgramCompileError.Parse -> "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}"
-        is BasicProgramCompileError.Tokenize -> "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}"
-        is BasicProgramCompileError.S1Tokenize -> "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}"
-        is BasicProgramCompileError.S2Tokenize -> "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}"
-        is BasicProgramCompileError.UnsupportedMachine -> "この機種のBASIC変換は未対応です。"
+        BasicProgramCompileError.InvalidUtf8 -> playerText.invalidUtf8
+        is BasicProgramCompileError.Parse -> (if (playerText.japanese) "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}" else "Line ${issue.error.line}, column ${issue.error.column}: ${issue.error.message}")
+        is BasicProgramCompileError.Tokenize -> (if (playerText.japanese) "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}" else "Line ${issue.error.line}, column ${issue.error.column}: ${issue.error.message}")
+        is BasicProgramCompileError.S1Tokenize -> (if (playerText.japanese) "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}" else "Line ${issue.error.line}, column ${issue.error.column}: ${issue.error.message}")
+        is BasicProgramCompileError.S2Tokenize -> (if (playerText.japanese) "${issue.error.line}行 ${issue.error.column}列: ${issue.error.message}" else "Line ${issue.error.line}, column ${issue.error.column}: ${issue.error.message}")
+        is BasicProgramCompileError.UnsupportedMachine -> playerText.unsupportedBasic
     }
     is PlayerProgramError.BasicMemory -> when (val issue = error) {
-        is BasicProgramMemoryError.ProgramTooLarge -> "BASICが容量を超えています（${issue.size} bytes／容量${issue.capacity} bytes）。"
-        is BasicProgramMemoryError.InvalidPointer -> "BASIC領域が初期化されていません。ROMを実行して初期化してから再試行してください。"
-        is BasicProgramMemoryError.InvalidProgram -> "BASICデータを読み込めません（位置${issue.offset}）。\n${issue.reason}"
-        is BasicProgramMemoryError.UnsupportedMachine -> "この機種のBASIC保存は未対応です。"
+        is BasicProgramMemoryError.ProgramTooLarge -> (if (playerText.japanese) "BASICが容量を超えています（${issue.size} bytes／容量${issue.capacity} bytes）。" else "BASIC requires ${issue.size} bytes. Capacity is ${issue.capacity} bytes.")
+        is BasicProgramMemoryError.InvalidPointer -> playerText.initializeBasic
+        is BasicProgramMemoryError.InvalidProgram -> (if (playerText.japanese) "BASICデータを読み込めません（位置${issue.offset}）。\n${issue.reason}" else "Cannot read BASIC at offset ${issue.offset}.\n${issue.reason}")
+        is BasicProgramMemoryError.UnsupportedMachine -> playerText.unsupportedSave
     }
     is PlayerProgramError.BasicDecode -> when (val issue = result) {
-        is BasicProgramDecodeResult.Failure -> "BASICの位置${issue.error.offset}: ${issue.error.message}"
-        is BasicProgramDecodeResult.GenericFailure -> "BASICの位置${issue.offset}: ${issue.message}"
-        is BasicProgramDecodeResult.UnsupportedMachine -> "この機種のBASIC変換は未対応です。"
-        is BasicProgramDecodeResult.Success -> "BASICをテキストへ変換できませんでした。"
+        is BasicProgramDecodeResult.Failure -> (if (playerText.japanese) "BASICの位置${issue.error.offset}: ${issue.error.message}" else "BASIC offset ${issue.error.offset}: ${issue.error.message}")
+        is BasicProgramDecodeResult.GenericFailure -> (if (playerText.japanese) "BASICの位置${issue.offset}: ${issue.message}" else "BASIC offset ${issue.offset}: ${issue.message}")
+        is BasicProgramDecodeResult.UnsupportedMachine -> playerText.unsupportedBasic
+        is BasicProgramDecodeResult.Success -> playerText.basicConversion
     }
     is PlayerProgramError.Placement -> when (val issue = error) {
-        is MemoryImageLoadError.ReadOnlyAddress -> "${hexAddress(issue.address)}は書込みできません（${issue.sourceLine}行）。"
-        is MemoryImageLoadError.MirrorOverlap -> "${hexAddress(issue.address)}と${hexAddress(issue.previousAddress)}が同じRAMを指しています。"
-        is MemoryImageLoadError.BasicOverlap -> "${hexAddress(issue.address)}がBASIC領域と重なっています。"
+        is MemoryImageLoadError.ReadOnlyAddress -> (if (playerText.japanese) "${hexAddress(issue.address)}は書込みできません（${issue.sourceLine}行）。" else "Cannot write to ${hexAddress(issue.address)} (line ${issue.sourceLine}).")
+        is MemoryImageLoadError.MirrorOverlap -> (if (playerText.japanese) "${hexAddress(issue.address)}と${hexAddress(issue.previousAddress)}が同じRAMを指しています。" else "${hexAddress(issue.address)} and ${hexAddress(issue.previousAddress)} map to the same RAM.")
+        is MemoryImageLoadError.BasicOverlap -> (if (playerText.japanese) "${hexAddress(issue.address)}がBASIC領域と重なっています。" else "${hexAddress(issue.address)} overlaps BASIC memory.")
     }
 }

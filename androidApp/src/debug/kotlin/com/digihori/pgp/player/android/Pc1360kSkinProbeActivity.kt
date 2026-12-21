@@ -41,6 +41,7 @@ class Pc1360kSkinProbeActivity : ComponentActivity() {
             if (intent.getBooleanExtra("systemBars", false)) show(WindowInsetsCompat.Type.systemBars())
             else hide(WindowInsetsCompat.Type.systemBars())
         }
+        val fullScreen = intent.getBooleanExtra("fullScreen", false)
         val session = structuralSession()
         val skin = checkNotNull(PlayerSkinCatalog.forMachine(MachineId("pc-1360k")))
         setContent {
@@ -50,6 +51,7 @@ class Pc1360kSkinProbeActivity : ComponentActivity() {
             val density = LocalDensity.current.density
             Box(Modifier.fillMaxSize()) {
                 PlayerApp(
+                    fullScreen = fullScreen,
                     screenState = session.screenState(mode).copy(
                         runState = if (running) PlayerRunState.RUNNING else PlayerRunState.PAUSED),
                     displayFrame = session.displayFrame(), keyboard = session.keyboard(),
@@ -64,8 +66,8 @@ class Pc1360kSkinProbeActivity : ComponentActivity() {
                     onOperatingModeChange = {}, onHome = { finish() },
                 )
                 BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(
-                    WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars))
-                    .padding(top = PlayerTitleBarHeight)) {
+                    if (fullScreen) WindowInsets.displayCutout else WindowInsets.navigationBars.union(WindowInsets.displayCutout).union(WindowInsets.statusBars))
+                    .playerSkinPadding(fullScreen, mode)) {
                     val placement = SkinLayoutEngine.calculate(skin, SkinLayoutRequest(
                         SkinSize(maxWidth.value, maxHeight.value), mode = mode))
                     Canvas(Modifier.fillMaxSize().onGloballyPositioned { coordinates ->

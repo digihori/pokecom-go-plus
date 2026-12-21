@@ -171,7 +171,7 @@ final class PlayerSmokeTests: XCTestCase {
 
     func testMemorySaveHexPadRetainsRangeAndKeepsLandscape() {
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch()
@@ -202,7 +202,7 @@ final class PlayerSmokeTests: XCTestCase {
 
     func testHomePortraitTilesListPersistenceAndLandscapeOnlyPlayer() {
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         XCUIDevice.shared.orientation = .portrait
         app.launch()
@@ -253,7 +253,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testHomeScrollPositionSurvivesPlayerRoundTripInBothLayouts() {
         for layout in ["list", "tiles"] {
             let app = XCUIApplication()
-            app.launchArguments = ["--series-probe"]
+            app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
             app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
             XCUIDevice.shared.orientation = .portrait
             app.launch()
@@ -284,7 +284,7 @@ final class PlayerSmokeTests: XCTestCase {
 
     func testHomeMenuSurvivesRomManagementInDarkAppearance() {
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         XCUIDevice.shared.orientation = .portrait
         app.launch()
@@ -320,7 +320,7 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertEqual(app.buttons["pro"].label, "PRO")
         XCTAssertEqual(app.staticTexts["symbol_PRO"].value as? String, "点灯")
         XCTAssertLessThan(app.staticTexts["symbol_RUN"].frame.minX, app.staticTexts["symbol_PRO"].frame.minX)
-        playerAction(app, "エミュレータ操作", "Reset")
+        playerAction(app, "エミュレータ操作", "リセット")
         waitFor("RUNNING", in: app)
         XCTAssertEqual(app.buttons["pro"].label, "RUN")
         app.buttons["runState"].tap(); waitFor("PAUSED", in: app)
@@ -330,11 +330,56 @@ final class PlayerSmokeTests: XCTestCase {
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         app.buttons["runState"].tap(); waitFor("RUNNING", in: app)
-        XCUIDevice.shared.press(.home); app.activate()
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            app.state == .runningBackground || app.state == .runningBackgroundSuspended
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 10), .completed)
+        app.activate()
         waitFor("PAUSED", in: app)
         app.buttons["key_BREAK"].press(forDuration: 0.3)
         XCTAssertEqual(app.buttons["key_BREAK"].value as? String, "解放")
         attachScreen("PC-1245 full device")
+    }
+
+    func testEnglishHomeHelp() {
+        let app = launchProbe("--navigation-probe", home: true, language: "en")
+        app.buttons["homeMenu"].tap()
+        app.buttons["Help & information"].tap()
+        app.buttons["About Player"].tap()
+        XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Try the PC-1245 without a ROM"].waitForExistence(timeout: 5))
+    }
+
+    func testEnglishPlayerMenus() {
+        let app = launchProbe(language: "en")
+        playerAction(app, "Display", "Enlarge display")
+        playerAction(app, "Display", "Enlarge display")
+        app.buttons["playerMenu"].tap()
+        app.buttons["Display"].tap()
+        XCTAssertTrue(app.buttons["Full screen"].waitForExistence(timeout: 5))
+    }
+
+    func testFullScreenTitleGestures() {
+        let app = launchProbe()
+        let menu = app.buttons["playerMenu"]
+        let lcd = app.staticTexts["lcd"]
+        playerAction(app, "表示", "全画面表示")
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 6))
+        let frame = lcd.frame
+        lcd.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 2))
+        XCTAssertEqual(lcd.frame, frame)
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 6))
+        let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.07))
+        top.press(forDuration: 0.05, thenDragTo: top.withOffset(CGVector(dx: 0, dy: 100)))
+        XCTAssertTrue(menu.waitForExistence(timeout: 2))
+        playerAction(app, "表示", "液晶を拡大")
+        XCTAssertTrue(menu.waitForNonExistence(timeout: 6))
+        lcd.tap()
+        XCTAssertTrue(menu.waitForExistence(timeout: 2))
+        playerAction(app, "表示", "全画面表示")
+        playerAction(app, "表示", "液晶を拡大")
     }
 
     func testControllerDisplayKeepsLcdAndAvoidsNotchInBothDirections() {
@@ -346,14 +391,14 @@ final class PlayerSmokeTests: XCTestCase {
         app.buttons["runState"].tap(); waitFor("PAUSED", in: app)
         for orientation in [UIDeviceOrientation.landscapeRight, .landscapeLeft] {
             rotateAndSettle(orientation)
-            playerAction(app, "表示", "Controller Display")
+            playerAction(app, "表示", "液晶を拡大")
             let hidden = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
                 app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count == 0
             }, object: nil)
             XCTAssertEqual(XCTWaiter.wait(for: [hidden], timeout: 5), .completed)
             XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
-            attachScreen("Controller Display")
-            playerAction(app, "表示", "通常表示")
+            attachScreen("液晶を拡大")
+            playerAction(app, "表示", "液晶を拡大")
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 52)
         }
     }
@@ -516,8 +561,8 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(app.buttons["エミュレータ操作"].waitForExistence(timeout: 5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.8)).tap()
         XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.buttons["エミュレータ操作"])], timeout: 5), .completed)
-        playerAction(app, "エミュレータ操作", "Pause"); waitFor("PAUSED", in: app)
-        playerAction(app, "エミュレータ操作", "Run"); waitFor("RUNNING", in: app)
+        playerAction(app, "エミュレータ操作", "一時停止"); waitFor("PAUSED", in: app)
+        playerAction(app, "エミュレータ操作", "実行"); waitFor("RUNNING", in: app)
         home(app)
         app.buttons["playPC1245"].tap(); waitFor("RUNNING", in: app)
         app.buttons["runState"].tap(); waitFor("PAUSED", in: app)
@@ -526,7 +571,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testPc125xSelectionSwitchCancelModesAndProcessRestoration() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -548,13 +593,13 @@ final class PlayerSmokeTests: XCTestCase {
         playerAction(app, "動作モード", "RSV")
         XCTAssertEqual(app.buttons["pro"].label, "RUN")
         XCTAssertEqual(app.staticTexts["symbol_RESERVE"].value as? String, "点灯")
-        playerAction(app, "エミュレータ操作", "Reset")
+        playerAction(app, "エミュレータ操作", "リセット")
         XCTAssertEqual(app.buttons["pro"].label, "RUN")
-        playerAction(app, "表示", "Controller Display")
+        playerAction(app, "表示", "液晶を拡大")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
         rotateAndSettle(.landscapeRight)
         XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
-        playerAction(app, "表示", "通常表示")
+        playerAction(app, "表示", "液晶を拡大")
         XCTAssertTrue(app.buttons["key_BREAK"].exists)
         attachScreen("PC-1250 fixed mode symbols")
         home(app); select("PC-1255")
@@ -577,7 +622,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testPc126xTwoRowLcdModesSwitchAndRestore() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -610,12 +655,12 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["symbol_RESERVE"].value as? String, "点灯")
         app.buttons["key_BREAK"].press(forDuration: 0.2)
         attachScreen("PC-1260 two-row LCD and RSV")
-        playerAction(app, "表示", "Controller Display")
+        playerAction(app, "表示", "液晶を拡大")
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
         rotateAndSettle(.landscapeRight)
         XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
         attachScreen("PC-1260 two-row Controller Display")
-        playerAction(app, "表示", "通常表示")
+        playerAction(app, "表示", "液晶を拡大")
         home(app); select("PC-1261")
         app.terminate(); app.launch()
         XCTAssertTrue(app.staticTexts["起動中：PC-1260"].waitForExistence(timeout: 15))
@@ -624,14 +669,14 @@ final class PlayerSmokeTests: XCTestCase {
         waitFor("RUNNING", in: app)
         XCTAssertTrue(app.staticTexts["PC-1261"].exists)
         XCUIDevice.shared.press(.home); app.activate(); waitFor("PAUSED", in: app)
-        playerAction(app, "エミュレータ操作", "Reset")
+        playerAction(app, "エミュレータ操作", "リセット")
         waitFor("RUNNING", in: app); XCTAssertEqual(app.buttons["pro"].label, "RUN")
     }
 
     func testPc1350FourRowsModeKeyBothShiftsAndControllerDisplay() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -653,14 +698,14 @@ final class PlayerSmokeTests: XCTestCase {
         }
         attachScreen("PC-1350 full four-row display")
         app.buttons["playerMenu"].tap(); XCTAssertFalse(app.buttons["動作モード"].exists)
-        app.buttons["表示"].tap(); app.buttons["Controller Display"].tap()
+        app.buttons["表示"].tap(); app.buttons["液晶を拡大"].tap()
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
         rotateAndSettle(.landscapeRight)
         XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
         attachScreen("PC-1350 Controller Display")
-        playerAction(app, "表示", "通常表示")
+        playerAction(app, "表示", "液晶を拡大")
         XCUIDevice.shared.press(.home); app.activate(); waitFor("PAUSED", in: app)
-        playerAction(app, "エミュレータ操作", "Reset"); waitFor("RUNNING", in: app)
+        playerAction(app, "エミュレータ操作", "リセット"); waitFor("RUNNING", in: app)
         home(app); app.terminate(); app.launch()
         XCTAssertTrue(app.staticTexts["起動中：PC-1350"].waitForExistence(timeout: 15))
     }
@@ -668,7 +713,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testPc140xAnd1450ScientificKeysSymbolsSwitchAndRestore() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -703,17 +748,17 @@ final class PlayerSmokeTests: XCTestCase {
             }
             app.buttons["playerMenu"].tap()
             XCTAssertFalse(app.buttons["動作モード"].exists)
-            app.buttons["表示"].tap(); app.buttons["Controller Display"].tap()
-            playerAction(app, "表示", "通常表示")
+            app.buttons["表示"].tap(); app.buttons["液晶を拡大"].tap()
+            playerAction(app, "表示", "液晶を拡大")
             attachScreen(name + " scientific keys and LCD symbols")
-            playerAction(app, "表示", "Controller Display")
+            playerAction(app, "表示", "液晶を拡大")
             XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
             rotateAndSettle(.landscapeRight)
             XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
             attachScreen(name + " Controller Display")
-            playerAction(app, "表示", "通常表示")
+            playerAction(app, "表示", "液晶を拡大")
             XCUIDevice.shared.press(.home); app.activate(); waitFor("PAUSED", in: app)
-            playerAction(app, "エミュレータ操作", "Reset"); waitFor("RUNNING", in: app)
+            playerAction(app, "エミュレータ操作", "リセット"); waitFor("RUNNING", in: app)
             home(app)
             if name == "PC-1402" {
                 select("PC-1401"); app.terminate(); app.launch()
@@ -732,7 +777,7 @@ final class PlayerSmokeTests: XCTestCase {
     func testPc1401DisplayAfterRelaunch() {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -752,8 +797,8 @@ final class PlayerSmokeTests: XCTestCase {
         revealInMachineList(play, app: app); play.tap(); waitFor("RUNNING", in: app)
         XCTAssertFalse(app.buttons["pro"].exists)
         app.buttons["playerMenu"].tap(); XCTAssertFalse(app.buttons["動作モード"].exists)
-        app.buttons["表示"].tap(); app.buttons["Controller Display"].tap()
-        playerAction(app, "表示", "通常表示")
+        app.buttons["表示"].tap(); app.buttons["液晶を拡大"].tap()
+        playerAction(app, "表示", "液晶を拡大")
         synchronize(.landscapeLeft)
         for key in ["CAL", "BASIC", "SIN", "NUM_7", "ENTER"] { XCTAssertTrue(app.buttons["key_" + key].isHittable) }
         let display = app.staticTexts["lcd"]
@@ -761,7 +806,7 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertGreaterThan(display.frame.width, 200); XCTAssertGreaterThan(display.frame.height, 10)
         XCTAssertTrue(app.frame.contains(display.frame))
         attachScreen("PC-1401 full display after orientation synchronization")
-        playerAction(app, "表示", "Controller Display")
+        playerAction(app, "表示", "液晶を拡大")
         synchronize(.landscapeRight)
         XCTAssertTrue(app.frame.contains(display.frame)); XCTAssertGreaterThan(display.frame.width, 200)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
@@ -787,7 +832,7 @@ final class PlayerSmokeTests: XCTestCase {
     }
     private func checkBankedMachine(_ id: String, columns: Int, rows: Int, count: Int, keys: [String], symbols: [String]) {
         let app = XCUIApplication()
-        app.launchArguments = ["--series-probe"]
+        app.launchArguments = ["--series-probe", "-AppleLanguages", "(ja)"]
         app.launchEnvironment["PGP_SERIES_PROBE_ID"] = UUID().uuidString
         app.launch()
         XCTAssertTrue(app.buttons["playPC1245"].waitForExistence(timeout: 15))
@@ -810,15 +855,15 @@ final class PlayerSmokeTests: XCTestCase {
         for symbol in symbols { XCTAssertEqual(app.staticTexts["symbol_" + symbol].value as? String, "点灯") }
         attachScreen(id + " full display")
         app.buttons["playerMenu"].tap(); XCTAssertFalse(app.buttons["動作モード"].exists)
-        app.buttons["表示"].tap(); app.buttons["Controller Display"].tap()
+        app.buttons["表示"].tap(); app.buttons["液晶を拡大"].tap()
         synchronize(.landscapeRight)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'key_' ")).count, 0)
         XCTAssertGreaterThan(app.staticTexts["lcd"].frame.width, 200)
         XCTAssertTrue(app.frame.contains(app.staticTexts["lcd"].frame))
         attachScreen(id + " Controller Display")
-        playerAction(app, "表示", "通常表示")
+        playerAction(app, "表示", "液晶を拡大")
         XCUIDevice.shared.press(.home); app.activate(); waitFor("PAUSED", in: app)
-        playerAction(app, "エミュレータ操作", "Reset"); waitFor("RUNNING", in: app)
+        playerAction(app, "エミュレータ操作", "リセット"); waitFor("RUNNING", in: app)
         home(app); app.terminate(); app.launch()
         XCTAssertTrue(app.staticTexts["起動中：" + id.uppercased()].waitForExistence(timeout: 15))
     }
@@ -846,10 +891,10 @@ final class PlayerSmokeTests: XCTestCase {
         XCTAssertTrue(element.isHittable, app.debugDescription)
     }
 
-    private func launchProbe(_ argument: String = "--structural-probe", home: Bool = false) -> XCUIApplication {
+    private func launchProbe(_ argument: String = "--structural-probe", home: Bool = false, language: String = "ja") -> XCUIApplication {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = XCUIApplication()
-        app.launchArguments = [argument]
+        app.launchArguments = [argument, "-AppleLanguages", "(\(language))"]
         app.launch()
         XCTAssertTrue(app.buttons[home ? "playPC1245" : "runState"].waitForExistence(timeout: 10))
         rotateAndSettle(.landscapeLeft)
@@ -936,7 +981,7 @@ final class PlayerSmokeTests: XCTestCase {
         return file
     }
     private func waitFor(_ state: String, in app: XCUIApplication) {
-        expectLabel(app.buttons["runState"], contains: state)
+        expectLabel(app.buttons["runState"], contains: ["RUNNING": "実行中", "PAUSED": "一時停止中", "FAULTED": "エラー停止"][state] ?? state)
     }
     private func expectLabel(_ element: XCUIElement, contains text: String) {
         let result = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", text), object: element)

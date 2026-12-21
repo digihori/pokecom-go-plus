@@ -29,8 +29,10 @@ import com.digihori.pgp.core.rom.MachineId
 import com.digihori.pgp.player.*
 import kotlinx.coroutines.flow.first
 
-internal enum class PlayerHomeLayout(val id: String, val label: String) {
-    TILES("tiles", "タイル"), LIST("list", "リスト");
+internal enum class PlayerHomeLayout(val id: String) {
+    TILES("tiles"), LIST("list");
+
+    val label: String get() = if (this == TILES) playerText.tiles else playerText.listLayout
 
     companion object {
         fun fromId(id: String?): PlayerHomeLayout = entries.firstOrNull { it.id == id } ?: TILES
@@ -72,7 +74,7 @@ internal fun PlayerHomeScreen(
         PlayerSetupGuide()
         Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("機種を選択", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Text(playerText.chooseModel, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             PlayerHomeLayout.entries.forEach { value ->
                 FilterChip(selected = layout == value, onClick = { onLayoutChange(value) },
                     label = { Text(value.label) })
@@ -95,12 +97,12 @@ internal fun PlayerHomeScreen(
                         onRamUnlockedChange, onOpenTrial.takeIf { machine.id.value == "pc-1245" })
                 }
                 if (state is PlayerScreenState.Failure) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("選択中のROMを復元できませんでした。ROM管理で確認するか、別の機種を選択してください。")
+                    Text(playerText.restoreError)
                 }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Playerとホームを同じ機種で往復する場合はRAMを維持します。実行中なら自動再開し、明示停止は維持します。")
-                        Text("別の機種へ切り替える場合は、確認後に起動し直します。RAMとロード済みプログラムは引き継ぎません。")
+                        Text(playerText.resumeHelp)
+                        Text(playerText.switchHelp)
                     }
                 }
             }
@@ -204,7 +206,7 @@ private fun MachineSummary(machine: MachineDefinition, entry: PlayerRomEntry?, l
     } else Text(label, style = MaterialTheme.typography.titleMedium)
     if (activeMachine != null && activeMachine != machine.id &&
         PlayerMachineCatalog.romId(activeMachine) == PlayerMachineCatalog.romId(machine.id)) {
-        Text("起動中：${com.digihori.pgp.core.api.MachineCatalog.require(activeMachine).displayName}",
+        Text((if (playerText.japanese) "起動中：${com.digihori.pgp.core.api.MachineCatalog.require(activeMachine).displayName}" else "Active model: ${com.digihori.pgp.core.api.MachineCatalog.require(activeMachine).displayName}"),
             style = MaterialTheme.typography.bodySmall)
     }
     if (supportsPlayerRamUnlock(machine.id)) {
@@ -212,14 +214,14 @@ private fun MachineSummary(machine: MachineDefinition, entry: PlayerRomEntry?, l
             onValueChange = { onRamUnlockedChange(machine.id, it) }),
             verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = ramUnlocked[machine.id] == true, onCheckedChange = null)
-            Text("RAM制限解除", style = MaterialTheme.typography.bodySmall,
+            Text(playerText.unlockRam, style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     Text(when {
-        !loaded -> "ROMを確認しています…"
-        entry?.installed == true -> "登録済み"
-        else -> "ROM未登録"
+        !loaded -> playerText.checking
+        entry?.installed == true -> playerText.installed
+        else -> playerText.notInstalled
     }, style = MaterialTheme.typography.bodyMedium)
 }
 
@@ -240,7 +242,7 @@ private fun MachineActions(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             MachineAction(id, entry, loaded, importEnabled, onPlay, onImportRom, Modifier.fillMaxWidth())
             OutlinedButton(onClick = onOpenTrial, enabled = importEnabled, modifier = Modifier.fillMaxWidth()) {
-                Text("ROMなしで試す")
+                Text(playerText.tryDemo)
             }
         }
     }
@@ -250,8 +252,8 @@ private fun MachineActions(
 private fun MachineAction(id: MachineId, entry: PlayerRomEntry?, loaded: Boolean, importEnabled: Boolean,
                           onPlay: (MachineId) -> Unit, onImportRom: (MachineId) -> Unit, modifier: Modifier = Modifier) {
     if (entry?.installed == true) {
-        Button(onClick = { onPlay(id) }, modifier = modifier.semantics { contentDescription = "${id.value.uppercase()}でプレイ" }) { Text("プレイ") }
+        Button(onClick = { onPlay(id) }, modifier = modifier.semantics { contentDescription = (if (playerText.japanese) "${id.value.uppercase()}でプレイ" else "Play ${id.value.uppercase()}") }) { Text(playerText.play) }
     } else {
-        Button(onClick = { onImportRom(id) }, enabled = loaded && importEnabled, modifier = modifier) { Text("ROMを登録") }
+        Button(onClick = { onImportRom(id) }, enabled = loaded && importEnabled, modifier = modifier) { Text(playerText.installRom) }
     }
 }

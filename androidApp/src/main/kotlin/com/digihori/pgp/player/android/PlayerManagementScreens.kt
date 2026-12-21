@@ -29,41 +29,41 @@ internal fun RomManagementScreen(manager: AndroidRomManager, current: MachineId?
         }
     }
     ManagementSurface {
-        Text("ROM管理", style = MaterialTheme.typography.headlineSmall)
+        Text(playerText.manageRoms, style = MaterialTheme.typography.headlineSmall)
         when (state) {
             is RomManagerState.ListRoms -> {
                 PlayerSetupGuide()
-                Text("シリーズごとにROMを1セット保存します。切替・置換時にRAMは引き継ぎません。")
+                Text(playerText.romStorage)
                 state.entries.forEach { entry ->
                     val model = PlayerMachineCatalog.selectedModel(entry.machineId, homeModels)
-                    Text(PlayerMachineCatalog.romLabel(entry.machineId) + if (entry.machineId == current?.let(PlayerMachineCatalog::romId)) "（使用中）" else "",
+                    Text(PlayerMachineCatalog.romLabel(entry.machineId) + if (entry.machineId == current?.let(PlayerMachineCatalog::romId)) playerText.inUse else "",
                         style = MaterialTheme.typography.titleMedium)
                     if (PlayerMachineCatalog.models(entry.machineId).size > 1) {
-                        Text("起動機種：${MachineCatalog.require(model).displayName}（ホームで選択）")
+                        Text((if (playerText.japanese) "起動機種：${MachineCatalog.require(model).displayName}（ホームで選択）" else "Startup model: ${MachineCatalog.require(model).displayName} (selected on Home)"))
                     }
-                    Text(if (entry.installed) "登録済み · ${entry.sourceName.orEmpty().substringAfterLast('/')}" else "未登録")
+                    Text(if (entry.installed) (if (playerText.japanese) "登録済み · ${entry.sourceName.orEmpty().substringAfterLast('/')}" else "Installed · ${entry.sourceName.orEmpty().substringAfterLast('/')}") else playerText.unregistered)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { manager.importRom(model) }) { Text(if (entry.installed) "置換" else "取込み") }
+                        OutlinedButton(onClick = { manager.importRom(model) }) { Text(if (entry.installed) playerText.replaceRom else playerText.importRom) }
                         if (entry.installed) {
-                            OutlinedButton(onClick = { manager.use(model) }, enabled = model != current) { Text("使用する") }
-                            TextButton(onClick = { manager.delete(entry.machineId) }) { Text("削除") }
+                            OutlinedButton(onClick = { manager.use(model) }, enabled = model != current) { Text(playerText.useRom) }
+                            TextButton(onClick = { manager.delete(entry.machineId) }) { Text(playerText.deleteRom) }
                         }
                     }
                 }
-                TextButton(onClick = manager::dismiss) { Text("戻る") }
+                TextButton(onClick = manager::dismiss) { Text(playerText.back) }
             }
             is RomManagerState.Busy -> { Text(state.text); CircularProgressIndicator() }
             is RomManagerState.Confirm -> {
                 Text(state.text)
                 Row {
-                    TextButton(onClick = state.onCancel) { Text("キャンセル") }
-                    Button(onClick = state.action) { Text("実行") }
+                    TextButton(onClick = state.onCancel) { Text(playerText.cancel) }
+                    Button(onClick = state.action) { Text(playerText.proceed) }
                 }
             }
             is RomManagerState.Message -> {
                 Text(state.text)
-                TextButton(onClick = manager::open) { Text("ROM一覧へ") }
-                TextButton(onClick = manager::dismiss) { Text("閉じる") }
+                TextButton(onClick = manager::open) { Text(playerText.romList) }
+                TextButton(onClick = manager::dismiss) { Text(playerText.closeButton) }
             }
         }
     }
@@ -79,55 +79,55 @@ internal fun PlayerInformationScreen(section: String, version: String, onClose: 
     fun openLink(url: String) {
         linkError = null
         runCatching { uriHandler.openUri(url) }.onFailure {
-            linkError = "外部リンクを開けませんでした。ブラウザの設定を確認してください。"
+            linkError = playerText.linkError
         }
     }
     BackHandler { back() }
     val asset = document ?: when (section) {
-        "Playerとは" -> "PLAYER_HELP.md"
-        "Studioについて" -> "PLAYER_STUDIO_GUIDE.md"
-        "プライバシーポリシー" -> "PLAYER_PRIVACY_POLICY.md"
+        playerText.aboutPlayer -> playerText.document("PLAYER_HELP")
+        playerText.aboutStudio -> playerText.document("PLAYER_STUDIO_GUIDE")
+        playerText.privacy -> playerText.document("PLAYER_PRIVACY_POLICY")
         else -> null
     }
     val body by produceState<String?>(null, asset) {
         value = null
         if (asset != null) value = withContext(Dispatchers.IO) {
             runCatching { context.assets.open(asset).bufferedReader(Charsets.UTF_8).use { it.readText() } }
-                .getOrElse { "同梱文書を読み込めませんでした。" }
+                .getOrElse { playerText.documentError }
         }
     }
     val licenses by produceState<List<String>>(emptyList(), section) {
-        if (section == "バージョン・ライセンス") value = withContext(Dispatchers.IO) {
+        if (section == playerText.licenses) value = withContext(Dispatchers.IO) {
             context.assets.list("licenses").orEmpty().sorted().toList()
         }
     }
     ManagementSurface {
-        TextButton(onClick = { back() }) { Text("戻る") }
+        TextButton(onClick = { back() }) { Text(playerText.back) }
         Text(document?.substringAfterLast('/') ?: section, style = MaterialTheme.typography.headlineSmall)
-        if (document == null && section in listOf("Studioについて", "Playerとは")) {
+        if (document == null && section in listOf(playerText.aboutStudio, playerText.aboutPlayer)) {
             PlayerSetupGuide()
         }
         if (asset != null) {
-            if (body == null) Text("読み込んでいます…")
+            if (body == null) Text(playerText.loading)
             else if (document == null) InformationDocument(body.orEmpty())
             else Text(body.orEmpty())
         } else when (section) {
-            "バージョン・ライセンス", "バージョン" -> {
-                Text("Pokecom SC61 Player\n$version" + if ('-' in version) "\nTechnical Preview（早期評価版）" else "")
-                Text("アプリ本体はMIT Licenseです。ROMは含まれていません。第三者ソフトウェアの通知とライセンスは同梱文書を参照してください。")
+            playerText.licenses, playerText.version -> {
+                Text("Pokecom SC61 Player\n$version" + if ('-' in version) playerText.technicalPreview else "")
+                Text(playerText.licenseHelp)
                 OutlinedButton(onClick = { document = "LICENSE" }) { Text("MIT License") }
-                OutlinedButton(onClick = { document = "THIRD_PARTY_NOTICES.md" }) { Text("第三者ソフトウェアの通知") }
+                OutlinedButton(onClick = { document = "THIRD_PARTY_NOTICES.md" }) { Text(playerText.notices) }
                 licenses.forEach { file ->
                     TextButton(onClick = { document = "licenses/$file" }) { Text(file) }
                 }
             }
         }
-        if (section == "Studioについて" && document == null) {
-            OutlinedButton(onClick = { openLink("https://github.com/digihori/pokecom-go-plus/releases") }) { Text("Studioの配布ページ（外部）") }
-            TextButton(onClick = { openLink("https://github.com/digihori/pokecom-go-plus") }) { Text("プロジェクト・使い方（外部）") }
+        if (section == playerText.aboutStudio && document == null) {
+            OutlinedButton(onClick = { openLink("https://github.com/digihori/pokecom-go-plus/releases") }) { Text(playerText.downloadStudio) }
+            TextButton(onClick = { openLink("https://github.com/digihori/pokecom-go-plus") }) { Text(playerText.projectPage) }
         }
         linkError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        TextButton(onClick = { back() }) { Text("戻る") }
+        TextButton(onClick = { back() }) { Text(playerText.back) }
     }
 }
 
