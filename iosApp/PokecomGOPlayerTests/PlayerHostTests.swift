@@ -1362,7 +1362,9 @@ final class PlayerHostTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let frames = ManualFrames(), host = try programHost(root, frames: frames)
         host.setActive(true)
-        for (name, text) in [("test.bas", "10 PRINT 1\n20 END\n"), ("test.dmp", "C500 FF")] {
+        for (name, text) in [("test.bas", "10 PRINT 1\n20 END\n"), ("test.dmp", "C500 FF"),
+                             ("dump.hex", "C500 FF"), ("test.HEX", ":01C50000FF3B\n:00000001FF"),
+                             ("test.ihx", ":01C50000FF3B\n:00000001FF")] {
             let file = root.appendingPathComponent(name)
             try Data(text.utf8).write(to: file)
             host.openProgram(save: false); host.programPanelDidAppear()

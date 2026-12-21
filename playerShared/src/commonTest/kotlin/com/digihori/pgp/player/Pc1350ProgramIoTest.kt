@@ -56,6 +56,17 @@ class Pc1350ProgramIoTest {
         assertContentEquals(before, ram(core))
     }
 
+    @Test fun hexAndIhxLoadIntoTheSameRamAsDump() {
+        val (player, core) = session()
+        val intel = ":01600000128D\n:00000001FF"
+        for (format in listOf(PlayerProgramFormat.HEX, PlayerProgramFormat.IHX)) {
+            assertIs<PlayerProgramApplyResult.Success>(player.loadProgram(input(intel, format)))
+            assertEquals(0x12, ram(core)[0x4000].toInt())
+            assertIs<PlayerProgramApplyResult.Success>(player.loadProgram(input("6000 34", PlayerProgramFormat.HEX)))
+            assertEquals(0x34, ram(core)[0x4000].toInt())
+        }
+    }
+
     @Test fun dumpBoundariesAndDisjointSegmentsRoundTripWithAtomicRejection() {
         val (player, core) = session()
         assertIs<PlayerProgramApplyResult.Success>(player.loadProgram(input("2000 CD\n2030 12 34\n6000 56\n6FFF EF\n7FFF AB", PlayerProgramFormat.MEMORY_DUMP)))

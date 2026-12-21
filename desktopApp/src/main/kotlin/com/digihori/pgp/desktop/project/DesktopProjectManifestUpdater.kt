@@ -26,7 +26,7 @@ internal object DesktopProjectManifestUpdater {
         val additions = tree.untracked.mapNotNull { file ->
             val type = when (file.file.extension.lowercase()) {
                 "bas" -> ProjectSourceType.BASIC
-                "dmp" -> ProjectSourceType.MEMORY_DUMP
+                "dmp", "hex", "ihx" -> ProjectSourceType.MEMORY_DUMP
                 "asm" -> ProjectSourceType.ASSEMBLY
                 else -> {
                     skippedPaths += file.relativePath

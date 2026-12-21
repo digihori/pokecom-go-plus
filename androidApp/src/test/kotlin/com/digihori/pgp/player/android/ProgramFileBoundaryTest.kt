@@ -14,7 +14,9 @@ class ProgramFileBoundaryTest {
     @Test fun rejectsUnsupportedAndMismatchedFileTypes() {
         assertEquals(PlayerProgramFormat.BASIC, programFormatForName("EXAMPLE.BAS"))
         assertEquals(PlayerProgramFormat.MEMORY_DUMP, programFormatForName("example.dmp"))
-        for (name in listOf("example.bin", "example.hex", "example.bas.txt", "example")) {
+        assertEquals(PlayerProgramFormat.HEX, programFormatForName("example.HEX"))
+        assertEquals(PlayerProgramFormat.IHX, programFormatForName("example.ihx"))
+        for (name in listOf("example.bin", "example.bas.txt", "example")) {
             assertNull(programFormatForName(name))
         }
     }

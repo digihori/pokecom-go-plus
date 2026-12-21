@@ -1242,7 +1242,7 @@ private fun FrameWindowScope.App(
         if (macroBusy) return
         val activeRunner = runner ?: return
         val file = selectAndRestoreFocus { selectMemoryDumpFile(ownerWindow) } ?: return
-        val parsed = runCatching { DesktopMemoryDumpLoader.parse(file.readBytes()) }.getOrElse {
+        val parsed = runCatching { DesktopMemoryDumpLoader.parse(file.readBytes(), file.extension) }.getOrElse {
             showError(uiText("memory.readFailed", (it.message ?: it::class.simpleName).toString()))
             return
         }
@@ -1585,7 +1585,7 @@ private fun FrameWindowScope.App(
                         }
                         is MacroCommand.Key -> check(command.key in com.digihori.pgp.input.GamepadKeys.forMachine(active.machineId)) { uiText("macro.unsupportedKey", command.key.name) }
                         is MacroCommand.Cmd -> commandKeys(command.text)
-                        is MacroCommand.Load -> check(File(command.path).extension.lowercase() in setOf("bas", "dmp")) { uiText("macro.loadTypes") }
+                        is MacroCommand.Load -> check(File(command.path).extension.lowercase() in setOf("bas", "dmp", "hex", "ihx")) { uiText("macro.loadTypes") }
                         else -> Unit
                     }
                 }
@@ -1673,7 +1673,7 @@ private fun FrameWindowScope.App(
                                         }
                                     }
                                 }
-                                "dmp" -> when (val parsed = DesktopMemoryDumpLoader.parse(bytes)) {
+                                "dmp", "hex", "ihx" -> when (val parsed = DesktopMemoryDumpLoader.parse(bytes, file.extension)) {
                                     is DesktopMemoryDumpLoadResult.Failure -> error(parsed.error.message())
                                     is DesktopMemoryDumpLoadResult.Success -> when (val loaded = active.loadMemoryImage(parsed.image)) {
                                         is MemoryImageLoadResult.Failure -> error(loaded.error.message())
@@ -3145,7 +3145,7 @@ private fun FrameWindowScope.App(
                         if (projectFileRenamePath == null) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 for ((extension, label) in listOf("bas" to "BASIC", "asm" to "Assembly",
-                                    "dmp" to "DMP", "pgmacro" to uiText("macro.menu"), "" to uiText("project.kind.other"))) {
+                                    "dmp" to "DMP", "hex" to "HEX", "ihx" to "IHX", "pgmacro" to uiText("macro.menu"), "" to uiText("project.kind.other"))) {
                                     FilterChip(selected = projectFileExtension == extension, onClick = {
                                         val workspace = projectWorkspace ?: return@FilterChip
                                         if (projectFileExtension == extension) return@FilterChip
@@ -4379,7 +4379,7 @@ private fun selectMacDirectory(owner: Frame, title: String): File? {
     }
 }
 
-private fun selectMemoryDumpFile(owner: Frame): File? = selectFile(owner, uiText("memory.loadTitle"), "*.dmp")
+private fun selectMemoryDumpFile(owner: Frame): File? = selectFile(owner, uiText("memory.loadTitle"), "*", extensions = setOf("dmp", "hex", "ihx"))
 
 private fun selectAssemblyFile(owner: Frame): File? = selectFile(owner, uiText("quick.openTitle"), "*.asm")
 
@@ -4458,9 +4458,11 @@ private fun selectFile(
     title: String,
     suggestedFile: String,
     mode: Int = FileDialog.LOAD,
+    extensions: Set<String>? = null,
 ): File? {
     val dialog = FileDialog(owner, title, mode).apply {
         file = suggestedFile
+        if (extensions != null) setFilenameFilter { _, name -> File(name).extension.lowercase() in extensions }
         isVisible = true
     }
     val directory = dialog.directory
@@ -4598,7 +4600,7 @@ private fun ProjectTreePanel(
         ProjectTreeDisplayFile(
             path = it.relativePath,
             file = it.file,
-            supportsDescription = it.file.extension.lowercase() in setOf("bas", "asm", "dmp", "pgmacro"),
+            supportsDescription = it.file.extension.lowercase() in setOf("bas", "asm", "dmp", "hex", "ihx", "pgmacro"),
         )
     }
     val selected = (tracked + untracked).firstOrNull { it.path == selectedPath }

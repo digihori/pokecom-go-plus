@@ -3,11 +3,11 @@
 PGPはマシン語のアドレス付きファイル形式として、次の2形式を正式に扱う。
 
 - PGP Memory Dump (`.dmp`、Studio／Projectの標準形式)
-- Intel HEX (`.hex`／`.ihx`、現在はStudio WAV Toolの入出力で対応)
+- Intel HEX (`.hex`／`.ihx`)
 
 Raw Binary (`.bin`)はアドレス情報を持たないため、通常のStudio sourceまたはbuild成果物にはしない。
 互換import時に限って開始addressを一度指定し、直ちにアドレス付きmemory imageへ変換する。Projectへ保存する
-場合は`.dmp`へ変換する。Intel HEXはWAV Toolの交換形式として扱う。各画面が`.bin`用の開始address入力欄を
+場合は`.dmp`へ変換する。各画面が`.bin`用の開始address入力欄を
 個別に持つ設計にはしない。
 
 既存Project manifestの`raw-binary` sourceは移行期間の後方互換入力として読み込める状態を維持するが、
@@ -15,12 +15,17 @@ Raw Binary (`.bin`)はアドレス情報を持たないため、通常のStudio 
 
 ## 拡張子とファイル内容
 
-`.hex`という拡張子だけではIntel HEX形式とは判定できません。
-`6100 34 ; PUSH`のようなアドレス付きダンプはDMPパーサーで読める内容であり、
-Studioのマシン語ロードは拡張子が`.hex`でもその内容を受理します。
-一方、`:049000000001020366`のようなレコードで構成するIntel HEXは別形式です。
-本書のIntel HEX対応範囲はファイル内容についての説明です。
-Android Playerの拡張子の受理条件は[Player入出力](../guides/PLAYER_PROGRAM_IO.md)を参照してください。
+Studio、Projectの `memory-dump`、WAV Tool、Android／iOS Playerは同じ規則で読み込む。拡張子の大文字・小文字は区別しない。
+
+| 拡張子 | アドレス付きダンプ | Intel HEX |
+| --- | --- | --- |
+| `.dmp` | ○ | × |
+| `.hex` | ○ | ○ |
+| `.ihx` | × | ○ |
+
+`.hex` はUTF-8 BOM、空行、行頭の空白、コメント行（`;` または `#`）を除き、最初の有効行が
+`:` ならIntel HEX、それ以外は4桁のアドレスで始まるダンプとして検証する。解析失敗時に別形式で再試行しない。
+アドレスなしの16進数列は受理しない。
 
 ## 共通の扱い
 
@@ -72,17 +77,16 @@ A000 : FF EEFF
 パーサーはファイルをアドレス付きデータ領域の集合へ変換する。メモリへの書き込み可否は、
 対象機種とMemory Profileのポリシーが別途判定する。
 
-## Intel HEX (`.hex`)
+## Intel HEX (`.hex` / `.ihx`)
 
-Intel HEXは外部Toolや実機関連Toolとの交換形式とする。現在の実装はStudio WAV Toolの
-`DesktopWavBinaryFiles`であり、`.hex`／`.ihx`の読込みとDecode結果の保存に対応する。
-Projectの通常sourceやPlayerロードまで対応しているという意味ではない。
+共通の `MachineCodeFileParser` で読み込む。WAV Toolでは復号結果をIntel HEXでも保存できる。
 
 - record長とchecksumを検証し、data record（00）を16-bitのアドレス付きデータへ変換する。
 - EOF record（01）は必須。EOF以後のrecordは拒否する。
-- 拡張segment／linear address record（02／04）はbaseが0の場合だけ受理する。
-- その他のrecord、16-bit範囲外のdata、非0の拡張baseは拒否する。
-- WAV Binaryが要求する単一連続領域の検証は変換後に行い、gapを暗黙に埋めない。
+- 02はセグメント値を16倍してデータアドレスに加算する。04は上位16ビットが0の場合のみ受理する。
+- 03と05は長さと書式を検証し、開始アドレスを無視する。PCを変更しない。
+- 未知のレコード、16ビット範囲外のデータ、重複、データのない入力は拒否する。
+- 空行とコメント行は許可する。レコード中の空白や行末コメントは許可しない。
 - 出力は16バイト単位のdata recordとEOF recordで構成する。
 
 実装経緯と実機未確認事項は[WAV対応記録](../development/WAV_S1_S2_PROGRESS.md)、

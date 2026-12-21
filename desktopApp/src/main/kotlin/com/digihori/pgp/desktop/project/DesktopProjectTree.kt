@@ -47,7 +47,7 @@ internal object DesktopProjectTreeScanner {
                 tracked.filter { it.definition.type != ProjectSourceType.RAW_BINARY }.forEach {
                     put(it.definition.path, description(it.file))
                 }
-                untracked.filter { it.file.extension.lowercase() in setOf("bas", "asm", "dmp", "pgmacro") }.forEach {
+                untracked.filter { it.file.extension.lowercase() in setOf("bas", "asm", "dmp", "hex", "ihx", "pgmacro") }.forEach {
                     put(it.relativePath, description(it.file))
                 }
             },

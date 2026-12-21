@@ -810,7 +810,7 @@ final class PlayerHost: ObservableObject {
         programSaveBasic = basic
         programSaving = save
         if save { programFileName = machine.id + "-program" }
-        programMessage = save ? (basic ? "現在のBASICを保存します。" : "現在のメモリをDMP形式で保存します。") : "bas／dmpを選択してください。"
+        programMessage = save ? (basic ? "現在のBASICを保存します。" : "現在のメモリをDMP形式で保存します。") : "bas／dmp／hex／ihxを選択してください。"
         programIssue = nil
         if save && basic, case .failure(let issue) = basicExportBytes(from: player) {
             programIssue = issue
@@ -828,7 +828,7 @@ final class PlayerHost: ObservableObject {
         guard programSource === player, !programBusy else { return }
         pause()
         programIssue = nil
-        programMessage = "bas／dmpを選択してください。"
+        programMessage = "bas／dmp／hex／ihxを選択してください。"
         awaitingProgramSelection = true
         programDocument = .importing
     }
@@ -854,7 +854,7 @@ final class PlayerHost: ObservableObject {
             let result = Result { try read(url) }
             // Parsing owns copied bytes and does not touch the Session.
             let parsed = result.map { file in
-                (name: file.name, parsed: AppleProgramCodec.shared.parseForMachine(bytes: file.bytes.kotlinBytes, basic: file.basic, machineId: machineId))
+                (name: file.name, parsed: AppleProgramCodec.shared.parseFile(bytes: file.bytes.kotlinBytes, extension: url.pathExtension, machineId: machineId))
             }
             DispatchQueue.main.async {
                 guard let self, self.programGeneration == ticket,

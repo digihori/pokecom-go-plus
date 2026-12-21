@@ -4,22 +4,22 @@ iPhone版の現在の操作は[同梱ヘルプ](PLAYER_HELP_IOS.md)、全機種�
 以下の操作説明・機種範囲はAndroid版について記載する。実装・端末確認の履歴は[別記録](../development/PLAYER_PROGRAM_IO_HISTORY.md)へ分離した。
 
 PC-1245／PC-1251／PC-1261／PC-1350／PC-1360／PC-1360K／PC-1401／PC-1450／PC-1460／PC-1470U Android Playerの3点メニューから操作する。ロード形式はUTF-8 BASICテキスト
-`.bas`とアドレス付きPGP Memory Dump `.dmp`。保存は「BASICを保存」と「マシン語を保存」を選べる。
-bin、hex、WAV、Projectは対象外。
+`.bas`とマシン語ファイル（`.dmp` はアドレス付きダンプ、`.ihx` はIntel HEX、`.hex` は両形式を自動判別）。保存は「BASICを保存」と「マシン語を保存」を選べる。
+bin、WAV、Projectは対象外。
 
 ## ロード
 
 1. 「プログラム」→「ロード」でCPUを一時停止し、Androidのファイル選択画面を開く。
-2. ファイル名の拡張子からbas／dmpを自動判定し、内容を検証する。
+2. ファイル名の拡張子からbas／dmp／hex／ihxを自動判定し、内容を検証する。
 3. 検証成功後は上書き確認を挟まず直接ロードする。
-4. BASICはプログラム全体を置換する。dmpは記載アドレスのRAMを上書きする。
+4. BASICはプログラム全体を置換する。マシン語は記載アドレスのRAMを上書きする。
    BASIC開始位置（PC-1245はC000、PC-1401は3800、PC-1350は2030）やBASIC管理ポインタへの書込みも許可するため、BASICが壊れる場合がある。
-5. BASIC／dmpロード成功後はROMのCPU実行を自動再開する。BASICプログラムを実行するには、
+5. BASIC／マシン語ロード成功後はROMのCPU実行を自動再開する。BASICプログラムを実行するには、
    ポケコン側のRUNコマンドを使用する。ロードがRUNを自動入力することはない。
 
-ファイルは2 MiBまで。bas／dmp以外の拡張子、不正なUTF-8／書式、容量超過、
+ファイルは2 MiBまで。bas／dmp／hex／ihx以外の拡張子、不正なUTF-8／書式、容量超過、
 ROM／LCD／制御領域への書込み、ミラー重複は拒否する。
-BASICの保存は有効なBASIC管理領域を必要とする。BASICロードは機種別のCore配置規則に従い、dmpロードはBASICの状態に依存しない。
+BASICの保存は有効なBASIC管理領域を必要とする。BASICロードは機種別のCore配置規則に従い、マシン語ロードはBASICの状態に依存しない。
 キャンセル・検証失敗ではメモリを変更せず、PAUSEDを維持する。
 Resetは「エミュレータ操作」から行う。Reset後はPC-1245がRUN、PC-1401がCALとなり、CPUを自動実行（RUNNING）する。
 

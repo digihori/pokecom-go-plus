@@ -440,7 +440,7 @@ private extension ProgramIssue {
         switch self {
         case .file(let error):
             switch error {
-            case .unsupportedExtension: return "bas／dmpファイルを選択してください。"
+            case .unsupportedExtension: return "bas／dmp／hex／ihxファイルを選択してください。"
             case .tooLarge: return "ファイルは2 MiBまでです。"
             case .invalidAddress: return "0000〜FFFFの範囲で、終了を開始と同じか、それより大きい値にしてください。"
             case .emptyBasic: return "保存できるBASICプログラムがありません。"

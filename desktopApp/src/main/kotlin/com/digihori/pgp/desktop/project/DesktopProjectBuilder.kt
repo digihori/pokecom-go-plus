@@ -111,7 +111,7 @@ internal object DesktopProjectBuilder {
                         basicProgram = compiled.bytes.copyOf()
                     }
                 }
-                ProjectSourceType.MEMORY_DUMP -> when (val parsed = DesktopMemoryDumpLoader.parse(bytes)) {
+                ProjectSourceType.MEMORY_DUMP -> when (val parsed = DesktopMemoryDumpLoader.parse(bytes, source.file.extension)) {
                     is DesktopMemoryDumpLoadResult.Failure -> errors +=
                         DesktopProjectBuildError.MemoryDumpParse(source.definition.id, parsed.error)
                     is DesktopMemoryDumpLoadResult.Success -> parsed.image.segments.forEach { segment ->

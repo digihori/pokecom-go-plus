@@ -48,7 +48,7 @@ internal class ProgramAnalysisService {
         val segments = when (kind) {
             AnalysisProgramKind.RAW -> listOf(AnalysisSegment(loadAddress ?: fail("LOAD_ADDRESS_REQUIRED"), bytes))
             AnalysisProgramKind.DMP -> {
-                val parsed = DesktopMemoryDumpLoader.parse(bytes)
+                val parsed = DesktopMemoryDumpLoader.parse(bytes, name.substringAfterLast('.', "dmp"))
                 if (parsed !is DesktopMemoryDumpLoadResult.Success) fail("INVALID_DMP")
                 parsed.image.segments.map { AnalysisSegment(it.startAddress, it.copyBytes()) }.sortedBy { it.start }
             }

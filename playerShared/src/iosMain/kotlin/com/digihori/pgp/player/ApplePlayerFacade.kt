@@ -312,12 +312,20 @@ public object AppleProgramCodec {
         parseForMachine(bytes, basic, AppleMachineCatalog.defaultMachine.id)
 
     public fun parseForMachine(bytes: ByteArray, basic: Boolean, machineId: String): AppleProgramParse =
-        when (val result = PlayerProgramParser.parse(bytes,
-            if (basic) PlayerProgramFormat.BASIC else PlayerProgramFormat.MEMORY_DUMP,
-            MachineId(machineId))) {
+        parseFile(bytes, if (basic) "bas" else "dmp", machineId)
+
+    public fun parseFile(bytes: ByteArray, extension: String, machineId: String): AppleProgramParse {
+        val format = when (extension.lowercase()) {
+            "bas" -> PlayerProgramFormat.BASIC
+            "hex" -> PlayerProgramFormat.HEX
+            "ihx" -> PlayerProgramFormat.IHX
+            else -> PlayerProgramFormat.MEMORY_DUMP
+        }
+        return when (val result = PlayerProgramParser.parse(bytes, format, MachineId(machineId))) {
             is PlayerProgramParseResult.Success -> AppleProgramParse(result.input, null)
             is PlayerProgramParseResult.Failure -> AppleProgramParse(null, result.error)
         }
+    }
 }
 
 public class AppleProgramParse internal constructor(

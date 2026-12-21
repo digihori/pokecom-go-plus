@@ -53,7 +53,7 @@ internal fun ProgramAnalysisPanel(
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             AnalysisProgramKind.entries.forEach { value ->
-                FilterChip(selected = kind == value, onClick = { kind = value; preview = null; error = null }, label = { Text(value.name) })
+                FilterChip(selected = kind == value, onClick = { kind = value; preview = null; error = null }, label = { Text(if (value == AnalysisProgramKind.DMP) "DMP / HEX / IHX" else value.name) })
             }
         }
         TextButton(onClick = {

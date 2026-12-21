@@ -56,7 +56,7 @@ internal fun WavToolPanel(owner: Frame?, request: WavToolInput?, closeRequested:
         val file = input?.file ?: return@LaunchedEffect
         if (!isBinaryFile) return@LaunchedEffect
         binarySource = withContext(Dispatchers.IO) {
-            runCatching { DesktopWavOperation.prepareBinary(file.readBytes()) }.getOrElse {
+            runCatching { DesktopWavOperation.prepareBinary(file.readBytes(), file.extension) }.getOrElse {
                 DesktopWavBinaryInput.Invalid(DesktopWavResult("Operation failed", error = it.message ?: it.toString()))
             }
         }

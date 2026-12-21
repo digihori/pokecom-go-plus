@@ -206,7 +206,7 @@ internal object DesktopProjectEditor {
     private fun fileType(name: String, allowUnknown: Boolean = false): ProjectSourceType? = when (File(name).extension.lowercase()) {
         "bas" -> ProjectSourceType.BASIC
         "asm" -> ProjectSourceType.ASSEMBLY
-        "dmp" -> ProjectSourceType.MEMORY_DUMP
+        "dmp", "hex", "ihx" -> ProjectSourceType.MEMORY_DUMP
         "pgmacro" -> null // Auxiliary file: visible in the tree, never part of a Build.
         else -> if (allowUnknown) null else error("Supported project files are .bas, .asm, .dmp and .pgmacro.")
     }

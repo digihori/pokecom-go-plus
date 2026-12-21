@@ -3,12 +3,12 @@ package com.digihori.pgp.desktop.machine
 import com.digihori.pgp.core.source.machine.AddressedMemoryImage
 import com.digihori.pgp.core.source.machine.PgpMemoryDumpError
 import com.digihori.pgp.core.source.machine.PgpMemoryDumpParseResult
-import com.digihori.pgp.core.source.machine.PgpMemoryDumpParser
+import com.digihori.pgp.core.source.machine.MachineCodeFileParser
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
 internal object DesktopMemoryDumpLoader {
-    fun parse(bytes: ByteArray): DesktopMemoryDumpLoadResult {
+    fun parse(bytes: ByteArray, extension: String = "dmp"): DesktopMemoryDumpLoadResult {
         val source = runCatching {
             Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -17,10 +17,7 @@ internal object DesktopMemoryDumpLoader {
                 .toString()
         }.getOrNull() ?: return DesktopMemoryDumpLoadResult.Failure(DesktopMemoryDumpLoadError.InvalidUtf8)
 
-        // SC61 appends the historical DOS end-of-file marker. Only tolerate it at EOF.
-        val trimmed = source.trimEnd()
-        val normalized = if (trimmed.endsWith('\u001a')) trimmed.dropLast(1) else source
-        return when (val parsed = PgpMemoryDumpParser.parse(normalized)) {
+        return when (val parsed = MachineCodeFileParser.parse(source, extension)) {
             is PgpMemoryDumpParseResult.Success -> DesktopMemoryDumpLoadResult.Success(parsed.image)
             is PgpMemoryDumpParseResult.Failure ->
                 DesktopMemoryDumpLoadResult.Failure(DesktopMemoryDumpLoadError.Parse(parsed.error))

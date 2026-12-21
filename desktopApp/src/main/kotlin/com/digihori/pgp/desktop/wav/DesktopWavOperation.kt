@@ -57,11 +57,8 @@ internal sealed interface DesktopWavBinaryInput {
 }
 
 internal object DesktopWavOperation {
-    fun prepareBinary(bytes: ByteArray): DesktopWavBinaryInput {
-        val source = runCatching { DesktopWavBinaryFiles.asDump(bytes) }.getOrElse {
-            return DesktopWavBinaryInput.Invalid(DesktopWavResult("Invalid memory dump", error = it.message))
-        }
-        return when (val parsed = DesktopMemoryDumpLoader.parse(source)) {
+    fun prepareBinary(bytes: ByteArray, extension: String = "hex"): DesktopWavBinaryInput {
+        return when (val parsed = DesktopMemoryDumpLoader.parse(bytes, extension)) {
             is DesktopMemoryDumpLoadResult.Failure -> DesktopWavBinaryInput.Invalid(
                 DesktopWavResult("Invalid memory dump", error = parsed.error.toString(), memoryError = parsed.error),
             )

@@ -271,7 +271,7 @@ enum IosProgramFiles {
         let basic: Bool
         switch url.pathExtension.lowercased() {
         case "bas": basic = true
-        case "dmp": basic = false
+        case "dmp", "hex", "ihx": basic = false
         default: throw ProgramFileError.unsupportedExtension
         }
         let scoped = url.startAccessingSecurityScopedResource()

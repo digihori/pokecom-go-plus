@@ -5,11 +5,11 @@ import com.digihori.pgp.core.rom.MachineId
 import com.digihori.pgp.core.source.basic.*
 import com.digihori.pgp.core.source.machine.*
 
-public enum class PlayerProgramFormat { BASIC, MEMORY_DUMP }
+public enum class PlayerProgramFormat { BASIC, MEMORY_DUMP, HEX, IHX }
 
 public data class PlayerProgramRange(public val startAddress: Int, public val endAddress: Int)
 
-/** Parsed input owns its bytes. Hosts supply a format explicitly; bin/hex are not supported. */
+/** Parsed input owns its bytes. HEX and IHX are input formats only. */
 public class PlayerProgramInput internal constructor(
     public val machineId: MachineId,
     public val format: PlayerProgramFormat,
@@ -74,11 +74,16 @@ public object PlayerProgramParser {
         }
         val text = runCatching { bytes.decodeToString(throwOnInvalidSequence = true) }.getOrNull()
             ?: return PlayerProgramParseResult.Failure(PlayerProgramError.InvalidUtf8)
-        return when (val parsed = PgpMemoryDumpParser.parse(text)) {
+        val extension = when (format) {
+            PlayerProgramFormat.HEX -> "hex"
+            PlayerProgramFormat.IHX -> "ihx"
+            else -> "dmp"
+        }
+        return when (val parsed = MachineCodeFileParser.parse(text, extension)) {
             is PgpMemoryDumpParseResult.Failure -> PlayerProgramParseResult.Failure(PlayerProgramError.DumpParse(parsed.error))
             is PgpMemoryDumpParseResult.Success -> if (parsed.image.byteCount == 0) {
                 PlayerProgramParseResult.Failure(PlayerProgramError.EmptyDump)
-            } else PlayerProgramParseResult.Success(PlayerProgramInput(machineId, format, null, parsed.image))
+            } else PlayerProgramParseResult.Success(PlayerProgramInput(machineId, PlayerProgramFormat.MEMORY_DUMP, null, parsed.image))
         }
     }
 }

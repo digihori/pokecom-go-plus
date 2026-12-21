@@ -99,7 +99,7 @@ internal class AndroidProgramIo(
                 val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 } ?: error("ファイル名を取得できませんでした")
-                val format = programFormatForName(name) ?: error("bas／dmpファイルを選択してください")
+                val format = programFormatForName(name) ?: error("bas／dmp／hex／ihxファイルを選択してください")
                 val bytes = activity.contentResolver.openInputStream(uri)?.use { input ->
                     readProgramBytes(input)
                 } ?: error("ファイルを開けませんでした")
@@ -170,5 +170,7 @@ internal fun readProgramBytes(input: java.io.InputStream, maximumBytes: Int = 2 
 internal fun programFormatForName(name: String): PlayerProgramFormat? = when (name.substringAfterLast('.', "").lowercase()) {
     "bas" -> PlayerProgramFormat.BASIC
     "dmp" -> PlayerProgramFormat.MEMORY_DUMP
+    "hex" -> PlayerProgramFormat.HEX
+    "ihx" -> PlayerProgramFormat.IHX
     else -> null
 }

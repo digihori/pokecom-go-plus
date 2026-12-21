@@ -27,7 +27,7 @@ internal enum class ProjectFileAction(val label: String) {
 }
 internal data class ProjectFileEntry(val path: String, val file: File, val type: ProjectSourceType?, val registered: Boolean) {
     val macro get() = file.extension.equals("pgmacro", true)
-    val needsUpdate get() = !registered && file.extension.lowercase() in setOf("bas", "asm", "dmp")
+    val needsUpdate get() = !registered && file.extension.lowercase() in setOf("bas", "asm", "dmp", "hex", "ihx")
     fun actions(): List<ProjectFileAction> = buildList {
         if (type != ProjectSourceType.RAW_BINARY) add(ProjectFileAction.EDIT)
         if (registered && type != null) add(ProjectFileAction.LOAD)
@@ -81,7 +81,7 @@ internal fun ProjectFileTree(
                     when (it) {
                         ProjectSourceType.BASIC -> "BASIC"
                         ProjectSourceType.ASSEMBLY -> "ASM"
-                        ProjectSourceType.MEMORY_DUMP -> "DMP"
+                        ProjectSourceType.MEMORY_DUMP -> entry.file.extension.uppercase()
                         ProjectSourceType.RAW_BINARY -> "BIN"
                     }
                 } ?: when (entry.file.extension.lowercase()) {

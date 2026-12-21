@@ -15,6 +15,24 @@ import com.digihori.pgp.desktop.runner.DesktopEmulatorRunner
 import com.digihori.pgp.desktop.runner.MonotonicClock
 
 class DesktopProjectBuilderTest {
+    @Test fun projectAcceptsBothHexVariantsAndRequiresIntelForIhx() {
+        val root = Files.createTempDirectory("pgp-project-hex")
+        try {
+            root.resolve("src").createDirectories()
+            root.resolve("src/data.hex").writeText("C500 FF")
+            val code = root.resolve("src/code.IHX")
+            code.writeText(":01C00000013E\n:00000001FF")
+            val workspace = openWorkspace(root, """
+                {"id":"data","type":"memory-dump","path":"src/data.hex"},
+                {"id":"code","type":"memory-dump","path":"src/code.IHX"}
+            """.trimIndent())
+            val built = assertIs<DesktopProjectBuildResult.Success>(DesktopProjectBuilder.build(workspace))
+            assertEquals(listOf(0xc000, 0xc500), built.artifact.memoryImage!!.segments.map { it.startAddress })
+            code.writeText("C000 01")
+            assertIs<DesktopProjectBuildResult.Failure>(DesktopProjectBuilder.build(workspace))
+        } finally { root.toFile().deleteRecursively() }
+    }
+
     @Test fun assemblyWorkspaceBuildsOnlyItsTargetAndWritesTargetNamedOutput() {
         val root = Files.createTempDirectory("pgp-single-assembly-")
         try {
