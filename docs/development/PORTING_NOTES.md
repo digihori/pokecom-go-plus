@@ -1472,6 +1472,8 @@ PGPはこれらのリポジトリへビルド時または実行時に依存し�
   keyword/character code、`0x00`行終端へ変換する。エミュレーターSessionやRAMへは直接書き込まない
 - Lexical rules: 行番号直後の任意colonを除去し、通常の構文空白は格納しない。文字列内はkeyword化せず、
   REM以降は先頭の区切り空白だけを除いて文字として保持する。`>=`、`<=`、`<>`は単一tokenにする
+- Keyword matching: PC-1245のROMエディターで `CSAVEM` と `CSAVE M` がどちらも `B6 5D` になることを確認。
+  文字列とREMの外では、現在位置から最長一致で予約語を認識する。`CLOADM` や `PRINTA` も同様。
 - Long lines: ROMの編集bufferを経由しないため、100文字を超える行も中間コードへ直接変換できる。
   ROM経由入力は手軽な短い入力用として別経路のまま維持する
 - Safety: 行番号は1..999。Raw Byteの`0x00`と`0xff`はprogram framingを壊すため拒否し、
@@ -3369,3 +3371,124 @@ and Player store distribution remain outside this Studio release operation.
   利用者のXcodeでの再実行でも警告が消えたことを確認済み。
 - 既存のiosApp/test-simulator.shは、機種固有サフィックスを持つRuntime識別子の
   バージョン解析で停止したため、今回のテストはXcodeから対象を指定して直接実行した。
+
+## 2026-12-22 — Web Converter SHARP S1
+
+[検証と引き継ぎ](../../core/web-s1/README.md)。自リポジトリの
+core/src/commonMain/kotlin/com/digihori/pgp/core/wav を直接コンパイル。
+DesktopWavOperation の encodeS1 と decodeS1 の BIN 経路を参考にした。
+PcmWavWriter が OldSignalEncoding、同期処理が OldSignalDecoder.kt の型を参照するため
+OLD 信号の2ファイルも含めた。OLD の動作は未検証。
+機種別の方言選択（OLD は別経路、S1/S2 の BIN は共通）、BASIC の先頭バイト判別、
+ダンプ入出力と表示は試作から除外。ファイル、UI、スレッドの依存追加なし。
+
+## 2026-12-22 — Web Converter SHARP S2
+
+S1BinaryStream は本リポジトリの S1SignalDecoder からフレーム長決定、交差数判定、
+ビット復元を共用。HighRateSignalInput の係数と PcmNormalizer のサンプル変換も共用。
+既存の一括デコーダは BASIC と破損解析にも使うため残した。逐次版は BIN 単一転送に限定し、
+同期エラー時の部分復旧はせず、最後に S1BinaryCodec で検査する。外部実装の取り込みなし。
+[試験記録](../../core/web-s1/S2.md)
+
+## 2026-12-22 — Web Converter SHARP S3
+
+[統合用 JS と試験記録](../../core/web-s1/S3.md)。自リポジトリの BasicProgramCodec、
+MachineCatalog、機種別トークン処理と WAV コーデックを選択コンパイル。
+OperatingMode の宣言を同じパッケージの MachineDefinition.kt に移し、エミュレータの
+セッションとメモリロード処理を JS の依存から外した。OLD の FF/F0 変換には
+DesktopOldBasicTransferAdapter.kt 単体を直接使用。DesktopWavOperation の機種選択、
+現行 BASIC の物理 FF、再コンパイル一致検査を参考に、Web 用の入出力を分離した。
+ROM 定義は機種 ID 取得用。ROM データや外部プロジェクトの取り込みなし。
+
+### 2026-12-23 SHARP S1 BIN 高レート逐次処理
+
+既存 HighRateSignalInput の係数と S1BinaryStream の同期判定を使用。
+連続窓での FIR、位相と入力の完全一致による再利用、無音の一括処理を追加。
+JS のゼロ判定は web-s1 に隔離した。外部コードや実 ROM の取り込みなし。
+測定条件と合成入力の制約は core/web-s1/S2.md を参照。
+
+### 2026-12-23 S1 BIN の信号処理
+
+既存 StreamingFir と S1SignalDecoder の通常フレーム判定に基づき、
+web-s1 の signal.c で WebAssembly SIMD 向けの計算ループを実装した。
+係数は Kotlin 側から渡し、同期がずれる場合の再探索と転送検査は Kotlin を使用。
+外部実装・実 ROM の取り込みなし。再現方法と制約は core/web-s1/SIGNAL.md を参照。
+
+### 2026-12-23 雑音を含む SHARP S1 BIN
+
+s3-probe-3 の WebAssembly 実装を基に、誤差上限を用いた SIMD 整数内積と
+同期探索中の小振幅区間の省略を追加。既存の倍精度 FIR を参照とし、位相と
+原波形位置を維持する。範囲と検査方法は core/web-s1/SIGNAL.md に記載。
+
+### 2026-12-23 SHARP の同期後の雑音処理
+
+既存の通常フレーム判定を使って入力窓の差が判定に影響しないことを先に検査する。
+判定を保証できない場合は前版の FIR に戻す。外部実装の取り込みなし。
+条件と試験は core/web-s1/SIGNAL.md の s3-probe-5 を参照。
+
+### 2026-12-23 SHARP S1 BIN 直接復調の試作
+
+既存 S1SignalEncoder のリーダー・ビット配置と S1BinaryCodec に基づく。
+元の標本位置で交差間隔を数える独立試験用に direct.c と Direct.kt を追加。
+外部実装と実 ROM の取り込みなし。制約と再現方法は core/web-s1/DIRECT.md を参照。
+
+### 2026-12-23 SHARP 直接復調試験の高速化
+
+既存の direct.c の極性判定を基準に、背景振幅の一括検査と交差位置の符号マスクを追加。
+通常の FIR 版は維持。試験方法は core/web-s1/DIRECT.md を参照。外部実装の取り込みなし。
+
+### 2026-12-23 SHARP 直接復調の周期一括判定
+
+core/web-s1/DIRECT.md の s3-direct-3 で同種の半周期を最大8個まとめて処理。Safari 前景の iPhone SE（第3世代）で雑音入り120分合成入力の全65,536バイトが一致。44.1 / 48 kHz の復元時間は前版の5.077 / 5.173秒から3.511 / 3.821秒になった。各1回の測定。共通Web側の docs/mobile-direct3.md を参照。通常版への切替は行っていない。
+
+### 2026-12-23 SHARP SIMD符号抽出比較
+
+s3-direct-4 は雑音入り120分の44.1 / 48 kHzで3.716 / 3.925秒。全バイト一致。各1回の比較で短縮が見られず s3-direct-3 を維持。再現用差分は core/web-s1/experiments/direct4.patch、測定は共通Web側の docs/mobile-direct4.md に記録。
+
+### 2026-12-23 SHARP コピーと走査の分離計測
+
+iPhone SE（第3世代）の32 MiB相当の中央値は44.1 / 48 kHzでコピー1 / 1.5 ms、背景走査19.5 / 20 ms、信号処理とコピー152.5 / 150 ms。主な負荷は信号区間。s3-direct-3 のまま共通Webの試験コピーで1チャンク先読みを実施し、120分の雑音入り合成WAVで3.299 / 3.402秒、全バイト一致。共通Web側 docs/mobile-direct5.md と docs/direct5.patch に記録。
+
+### 2026-12-23 SHARP 64フレームの周期判定
+
+s3-direct-6 と共通Webの先読み版を使用。iPhone SE（第3世代）で雑音入り120分の合成WAVを44.1 / 48 kHz各1回復元し、全バイト一致。3.299 / 3.402秒から2.788 / 2.778秒に短縮。44.1 kHz の短い段階別比較ではゼロクロス検出まで30 ms、周期判定の追加分32 ms。復調全体が76.5 msから59 msになった。再現手順は core/web-s1/DIRECT.md、測定結果は共通Web側 docs/mobile-direct6.md を参照。
+
+### 2026-12-23 SHARP 128フレームの周期判定
+
+s3-direct-7 は同期前の短半周期と同期後の最大2ビット分の状態遷移を別々に記録する。iPhone SE（第3世代）で雑音入り合成120分の44.1 / 48 kHzを各1回測定。2.788 / 2.778秒から2.475 / 2.570秒になり全バイト一致。Macで同期判定と入力の境界も照合。手順は core/web-s1/DIRECT.md、結果は共通Web側 docs/mobile-direct7.md を参照。
+
+### 2026-12-23 SHARP ゼロクロス検出の再測定
+
+s3-direct-8 は上位バイトの直接抽出と直前の極性で揃えた符号列の照合を併用。iPhone SE（第3世代）の44.1 kHzで同期後12 MiBの全処理中央値が33 msから31 msになった。雑音入り120分の合成入力を44.1 / 48 kHz各1回測定。2.475 / 2.570秒から2.473 / 2.468秒となり全バイト一致。44.1 kHzの全体は実質横ばい。手順は core/web-s1/DIRECT.md、結果は共通Web側 docs/mobile-direct8.md に記録。
+
+### 2026-12-23 共通Webの通常ローカルビルドに直接復調を採用
+
+共通Webの main（基準 a68c59d）に core/web-s1/direct.sh で生成した s3-direct-8 を同梱。SHARP基準 2d293ee、dirty、API 0.1、manifest SHA-256 e43c774ea76fddad14483a481b1c894eb46b69b038330e6d5f2fed40fa357768。共通Workerで高レート8 bitとSIMD利用不可時の従来経路を維持。120分の3レートで保存BIN一致、オフライン移行も合格。詳細は共通側 docs/sharp-direct-local.md。公開なし。
+
+### 2026-12-23 SHARP BASIC 機種別互換性
+
+core/web-s1/src/commonMain/kotlin/BasicProbe.kt を拡張。JVM、Node.js、Chromeで14機種が合格。共通Web通常版のWorkerで正常往復161件、異常系78件、機種組み合わせ196組を確認。Chromeのオフライン画面でも全14機種でBAS保存と再生成WAVを照合。OLDの英小文字正規化、S1の記号・命令差、実機未検証の範囲は共通側 docs/sharp-basic-compat.md に記録。
+
+## SHARP Web BASIC streaming (s3-basic-1)
+
+The Web engine uses BasicStream for contiguous PCM slices. OLD follows
+OldSignalDecoder with a bounded history/lookahead ring and the existing
+StreamingFir at 44.1/48 kHz. S1/S2 reuse S1BinaryStream.finishRaw before
+the BIN payload stage. All paths share BasicWav's payload validation,
+detokenization and recompile check. Stereo defaults to the existing mix.
+The full-WAV entry remains for comparison. Run `sh core/web-s1/direct.sh --offline`
+to check the browser exports against all 14 synthetic BASIC round trips.
+
+## Web format detection (s3-detect-1)
+
+BasicStream.finishSignal retains the bounded raw transfer for interpret(model).
+The web adapter can check each matching dialect against the same bytes using
+decodeBasicRaw. The first type byte only routes checks. A model passing the
+round trip does not prove which machine made the tape.
+
+## SHARP Web s3-bin-1
+
+共通 Web のローカル版 s3-old-bin-2 で実録音を検証した変更をソースへ移植。
+PC-1401 と PC-1360K の S1 BIN はヘッダー長から終端を決定し、最後の停止波の短縮・延長と少数のスイッチ切断過渡だけを許容する。検査値と終端記号は従来どおり検証する。
+PC-1245 の OLD BIN は既存の OldWavCodec.encodeBinary、逐次 OLD 信号復調、OldPayloadDecoder を使用する。実録音で確認した宣言長直後の単独 0F だけを除外する。生成 JS の内部名を使ったアダプターは不要。
+package.cjs と verify-direct.cjs に転送境界、異常末尾、余分な録音の退行試験を追加。実録音やメモリ内容はリポジトリに含めない。

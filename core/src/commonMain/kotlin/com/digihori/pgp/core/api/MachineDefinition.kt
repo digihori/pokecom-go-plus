@@ -9,6 +9,14 @@ import com.digihori.pgp.core.emulator.machine.pc1401.Pc1401RomDefinition
 import com.digihori.pgp.core.emulator.machine.pc14xx.Pc14xxModel
 import com.digihori.pgp.core.rom.MachineId
 
+public enum class OperatingMode {
+    CALCULATOR,
+    RUN,
+    PROGRAM,
+    RESERVE,
+    AER,
+}
+
 public enum class MachineFamily {
     PC_1245,
     PC_1251,

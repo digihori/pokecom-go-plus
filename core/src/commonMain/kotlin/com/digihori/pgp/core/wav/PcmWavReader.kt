@@ -206,7 +206,7 @@ public object PcmNormalizer {
         )
     }
 
-    private fun readSample(data: ByteArray, offset: Int, bitsPerSample: Int): Int =
+    internal fun readSample(data: ByteArray, offset: Int, bitsPerSample: Int): Int =
         if (bitsPerSample == 8) {
             ((data[offset].toInt() and 0xff) - 128) * 256
         } else {

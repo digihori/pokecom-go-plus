@@ -97,14 +97,6 @@ public enum class PocketKey {
     KANJI, KANJI_FIX, KANJI_CONVERT, HIRA_KATA, YJ,
 }
 
-public enum class OperatingMode {
-    CALCULATOR,
-    RUN,
-    PROGRAM,
-    RESERVE,
-    AER,
-}
-
 public sealed interface InputResult {
     public data object Accepted : InputResult
     public data class UnsupportedKey(public val key: PocketKey) : InputResult

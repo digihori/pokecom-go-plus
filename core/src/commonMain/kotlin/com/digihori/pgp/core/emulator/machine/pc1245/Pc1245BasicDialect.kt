@@ -73,6 +73,10 @@ public object Pc1245BasicDialect {
     internal const val PROGRAM_NAVIGATION_POINTER_LOW: Int = 0xc6fe
     public const val PROGRAM_STORAGE_END_EXCLUSIVE: Int = PROGRAM_START_POINTER_LOW
 
+    internal val keywordsByInitial: Map<Char, List<Map.Entry<Int, String>>> by lazy {
+        KEYWORDS.entries.sortedByDescending { it.value.length }.groupBy { it.value.first() }
+    }
+
     private val KEYWORDS: Map<Int, String> = mapOf(
         0x7d to "ASC", 0x7e to "VAL", 0x7f to "LEN",
         0x81 to "AND", 0x82 to ">=", 0x83 to "<=", 0x84 to "<>", 0x85 to "OR",

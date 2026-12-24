@@ -96,35 +96,12 @@ public object Pc1245BasicTokenizer {
                         continue
                     }
 
-                    val wordEnd = wordEnd(tokens, index)
-                    if (wordEnd > index) {
-                        val word = tokens.subList(index, wordEnd).joinToString("") {
-                            ((it.element as BasicTextElement.Character).value).toString()
-                        }
-                        val keywordCode = Pc1245BasicDialect.definition.codeOfKeyword(word)
-                        if (keywordCode != null) {
-                            output += keywordCode
-                            inRemark = word.equals("REM", ignoreCase = true)
-                            skipRemarkSeparator = inRemark
-                        } else {
-                            tokens.subList(index, wordEnd).forEach { wordToken ->
-                                val value = (wordToken.element as BasicTextElement.Character).value
-                                output += requireCharacterCode(wordToken, value)
-                                    ?: return unsupportedCharacter(wordToken)
-                            }
-                        }
-                        index = wordEnd
-                        continue
-                    }
-
-                    val pair = if (index + 1 < tokens.size) {
-                        val next = (tokens[index + 1].element as? BasicTextElement.Character)?.value
-                        if (next != null) "$character$next" else null
-                    } else null
-                    val pairCode = pair?.let(Pc1245BasicDialect.definition::codeOfKeyword)
-                    if (pairCode != null) {
-                        output += pairCode
-                        index += 2
+                    val keyword = matchKeyword(tokens, index, character)
+                    if (keyword != null) {
+                        output += keyword.key
+                        index += keyword.value.length
+                        inRemark = keyword.value == "REM"
+                        skipRemarkSeparator = inRemark
                     } else {
                         output += requireCharacterCode(token, character) ?: return unsupportedCharacter(token)
                         index++
@@ -137,15 +114,17 @@ public object Pc1245BasicTokenizer {
         return LineResult.Success(output)
     }
 
-    private fun wordEnd(tokens: List<BasicTextToken>, start: Int): Int {
-        var end = start
-        while (end < tokens.size) {
-            val character = (tokens[end].element as? BasicTextElement.Character)?.value ?: break
-            if (!character.isLetter() && character != '$') break
-            end++
+    private fun matchKeyword(
+        tokens: List<BasicTextToken>,
+        start: Int,
+        first: Char,
+    ): Map.Entry<Int, String>? =
+        Pc1245BasicDialect.keywordsByInitial[first.uppercaseChar()]?.firstOrNull { (_, text) ->
+            text.length <= tokens.size - start && text.indices.all { offset ->
+                val character = (tokens[start + offset].element as? BasicTextElement.Character)?.value
+                character?.uppercaseChar() == text[offset]
+            }
         }
-        return end
-    }
 
     private fun requireCharacterCode(token: BasicTextToken, character: Char): Int? =
         Pc1245BasicDialect.definition.codeOf(character)

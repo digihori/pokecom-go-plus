@@ -1,0 +1,45 @@
+--- a/direct.c
++++ b/direct.c
+@@ -88,18 +88,22 @@
+     return !wasm_v128_any_true(wasm_u16x8_gt(peak,wasm_i16x8_splat(1023)));
+ }
+ 
+-static inline v128_t select8(const short *src,int channel) {
+-    v128_t a=wasm_v128_load(src),b=wasm_v128_load(src+8);
+-    return channel?wasm_i16x8_shuffle(a,b,1,3,5,7,9,11,13,15)
+-                  :wasm_i16x8_shuffle(a,b,0,2,4,6,8,10,12,14);
++// Stereo frames are little-endian 32-bit lanes. Sign-extend the selected
++// high byte before narrowing, so neither packing step can saturate.
++static inline v128_t stereo4(const short *src,int channel) {
++    v128_t v=wasm_v128_load(src);
++    if (!channel) v=wasm_i32x4_shl(v,16);
++    return wasm_i32x4_shr(v,24);
+ }
+ 
+-// Extract the high bytes of 16 signed samples. A high byte in [-4,3]
+-// may be inside the dead band, so use the exact 16-bit path in that case.
+ static inline v128_t high16(const short *src,int channels,int channel) {
+-    v128_t a=channels==2?select8(src,channel):wasm_v128_load(src);
+-    v128_t b=channels==2?select8(src+16,channel):wasm_v128_load(src+8);
+-    return wasm_i8x16_shuffle(a,b,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31);
++    if (channels==1) {
++        v128_t a=wasm_v128_load(src),b=wasm_v128_load(src+8);
++        return wasm_i8x16_shuffle(a,b,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31);
++    }
++    v128_t a=wasm_i16x8_narrow_i32x4(stereo4(src,channel),stereo4(src+8,channel));
++    v128_t b=wasm_i16x8_narrow_i32x4(stereo4(src+16,channel),stereo4(src+24,channel));
++    return wasm_i8x16_narrow_i16x8(a,b);
+ }
+ 
+ // One sample rate per instance. Cache only uniform runs. The full mask
+--- a/package.cjs
++++ b/package.cjs
+@@ -30,7 +30,7 @@
+   add(path, js)
+ }
+ const engine = context['sharp-s1']
+-const version = {api:'0.1', vendor:'sharp', version:direct?'s3-direct-3':'s3-probe-5', sourceCommit:git('rev-parse','HEAD'),
++const version = {api:'0.1', vendor:'sharp', version:direct?'s3-direct-4':'s3-probe-5', sourceCommit:git('rev-parse','HEAD'),
+   dirty:Boolean(git('status','--porcelain'))}
+ const capabilities = []
+ const pcm = {sampleRates:[8000], bits:[8], channels:[1]}

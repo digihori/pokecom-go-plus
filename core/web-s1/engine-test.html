@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SHARP integration smoke test</title>
+<pre id="result">Pending</pre>
+<script src="build/sharp/kotlin-kotlin-stdlib.js"></script>
+<script src="build/sharp/sharp-s1.js"></script>
+<script src="build/sharp/sharp.js"></script>
+<script>
+const result = document.getElementById("result");
+window.onerror = message => { result.textContent = message; };
+const engine = globalThis.SharpConverter;
+if (engine.getVersion().api !== "0.1") throw Error("API mismatch");
+const models = engine.capabilities().filter(c => c.kind === "basic");
+if (models.length !== 14) throw Error("Incomplete capabilities");
+for (const {model} of models) {
+    const message = model === "pc-1360k" ? "日本語" : "HELLO";
+    const wav = engine.encodeBasic(model, "DEMO", '10 PRINT "' + message + '"\n20 END');
+    const tape = engine.decodeBasic(model, wav);
+    if (tape.name !== "DEMO" || !tape.text.includes(message)) throw Error(model);
+}
+result.textContent = "PASS 14";
+</script>

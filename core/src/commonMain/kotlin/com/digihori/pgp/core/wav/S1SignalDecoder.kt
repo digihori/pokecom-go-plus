@@ -62,21 +62,8 @@ public object S1SignalDecoder {
             }
 
             val start = cursor
-            // Recordings may shorten the high-nibble stop carrier to two units.
-            // Reacquire every byte at its actual W1 -> W0 edge instead of accumulating clock error.
+            val (frameUnits, end) = frameBounds(pcm, start, tap, unit, sampleRate)
             val highOffset = 6
-            val minimumUnits = highOffset + 7
-            val maximumUnits = highOffset + 10
-            val next = (minimumUnits..maximumUnits).firstNotNullOfOrNull { units ->
-                nextStart(pcm, start + (units * unit).roundToInt(), tap, unit, sampleRate)?.let { units to it }
-            }
-            val tailUnits = (minimumUnits..maximumUnits).firstOrNull { units ->
-                val tail = start + (units * unit).roundToInt()
-                tail + (3 * unit).roundToInt() <= pcm.size &&
-                    (0..2).all { symbol(pcm, tail, it, unit, sampleRate) < 0 }
-            }
-            val frameUnits = next?.first ?: tailUnits ?: maximumUnits
-            val end = next?.second ?: (start + (frameUnits * unit).roundToInt())
             // Ignore only the short carrier-to-silence/filter transient at the frame edge.
             // A truncated start unit with continuing carrier still receives a diagnostic.
             val quietStart = minOf(pcm.size, start + 2 * tap)
@@ -94,9 +81,8 @@ public object S1SignalDecoder {
                 break
             }
             val bits = IntArray(frameUnits) { symbol(pcm, start, it, unit, sampleRate) }
-            val framingValid = bits[0] == 0 && (5 until highOffset).all { bits[it] == 1 } && bits[highOffset] == 0 &&
-                (highOffset + 5 until frameUnits).all { bits[it] == 1 } && bits.none { it < 0 }
-            if (!framingValid) {
+            val value = frameValue(bits)
+            if (value == null) {
                 // A quiet tail is normal. A damaged frame is never emitted as a fabricated byte.
                 // A trailing W1 carrier may decay into silence/DC without starting a byte.
                 // Report damaged framing when a W0/start is actually present.
@@ -112,10 +98,6 @@ public object S1SignalDecoder {
                 cursor++
                 continue
             }
-            var value = 0
-            repeat(4) { bit ->
-                value = value or (bits[bit + 1] shl bit) or (bits[bit + highOffset + 1] shl (bit + 4))
-            }
             val index = raw.size
             raw += value.toByte()
             mappings += CodecDataMapping(CodecDataRange(CodecDataKind.PCM_SAMPLES, start, end - start),
@@ -130,6 +112,38 @@ public object S1SignalDecoder {
         ))
         return CodecResult.Success(S1SignalDecoding(RawTransferByteSequence(raw.toByteArray()), mappings,
             sync, sampleRate, pcm.size), diagnostics)
+    }
+
+    internal fun frameBounds(pcm: ShortArray, start: Int, tap: Int, unit: Double, sampleRate: Int): Pair<Int, Int> {
+        // Recordings may shorten the high-nibble stop carrier to two units.
+        // Reacquire every byte at its actual W1 -> W0 edge instead of accumulating clock error.
+        val highOffset = 6
+        val minimumUnits = highOffset + 7
+        val maximumUnits = highOffset + 10
+        val next = (minimumUnits..maximumUnits).firstNotNullOfOrNull { units ->
+            nextStart(pcm, start + (units * unit).roundToInt(), tap, unit, sampleRate)?.let { units to it }
+        }
+        val tailUnits = (minimumUnits..maximumUnits).firstOrNull { units ->
+            val tail = start + (units * unit).roundToInt()
+            tail + (3 * unit).roundToInt() <= pcm.size &&
+                (0..2).all { symbol(pcm, tail, it, unit, sampleRate) < 0 }
+        }
+        val frameUnits = next?.first ?: tailUnits ?: maximumUnits
+        val end = next?.second ?: (start + (frameUnits * unit).roundToInt())
+        return frameUnits to end
+    }
+
+    internal fun frameValue(bits: IntArray): Int? {
+        val highOffset = 6
+        val frameUnits = bits.size
+        val valid = bits[0] == 0 && (5 until highOffset).all { bits[it] == 1 } && bits[highOffset] == 0 &&
+                (highOffset + 5 until frameUnits).all { bits[it] == 1 } && bits.none { it < 0 }
+        if (!valid) return null
+        var value = 0
+        repeat(4) { bit ->
+            value = value or (bits[bit + 1] shl bit) or (bits[bit + highOffset + 1] shl (bit + 4))
+        }
+        return value
     }
 
     /** Bounded search over one quarter-unit; does not scan arbitrarily past damaged framing. */
@@ -153,7 +167,7 @@ public object S1SignalDecoder {
             symbol(pcm, start, 6, unit, rate) == 0 && symbol(pcm, start, 11, unit, rate) == 1
 
     /** Count crossings within the middle of each unit, avoiding transitions at symbol boundaries. */
-    private fun symbol(pcm: ShortArray, start: Int, index: Int, unit: Double, rate: Int): Int {
+    internal fun symbol(pcm: ShortArray, start: Int, index: Int, unit: Double, rate: Int): Int {
         val from = start + ((index + 0.125) * unit).roundToInt()
         val until = start + ((index + 0.875) * unit).roundToInt()
         var minimum = Int.MAX_VALUE

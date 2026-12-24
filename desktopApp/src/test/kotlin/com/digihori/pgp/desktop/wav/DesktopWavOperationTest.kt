@@ -20,6 +20,19 @@ class DesktopWavOperationTest {
         assertTrue(decoded.content.contains("HELLO"))
     }
 
+    @Test fun oldWavTokenizesCsaveWithOrWithoutSpaceBeforeM() {
+        val expectedBody = byteArrayOf(
+            0xe0.toByte(), 0x90.toByte(), 0xb6.toByte(), 0x5d, 0x1f, 0x53, 0x42, 0x40, 0x40,
+            0x1b, 0x1f, 0x53, 0x45, 0x56, 0x56, 0x00, 0xf0.toByte(),
+        )
+        for (command in listOf("CSAVE M", "CSAVEM", "csavem")) {
+            val source = "90 ${command}&C200,&C5FF"
+            val encoded = DesktopWavOperation.encode(source.encodeToByteArray(), false, machine, "TEST", false)
+            val decoded = DesktopWavOperation.decode(assertNotNull(encoded.wav), machine)
+            assertContentEquals(expectedBody, assertNotNull(decoded.payload).body.copyBytes(), source)
+        }
+    }
+
     @Test fun payloadFailureKeepsPcmRawAndPositionsButCannotExportProgram() {
         val payload = assertIs<CodecResult.Success<OldPayloadEncoding>>(
             OldPayloadEncoder.encodeBasic("TEST", LogicalByteSequence(byteArrayOf(0xf0.toByte()))),

@@ -1,0 +1,62 @@
+--- new.c
++++ new.c
+@@ -88,21 +88,18 @@
+     return !wasm_v128_any_true(wasm_u16x8_gt(peak,wasm_i16x8_splat(1023)));
+ }
+ 
+-// Extract just the high bytes. Retain the exact path for the dead band.
++static inline v128_t select8(const short *src,int channel) {
++    v128_t a=wasm_v128_load(src),b=wasm_v128_load(src+8);
++    return channel?wasm_i16x8_shuffle(a,b,1,3,5,7,9,11,13,15)
++                  :wasm_i16x8_shuffle(a,b,0,2,4,6,8,10,12,14);
++}
++
++// Extract the high bytes of 16 signed samples. A high byte in [-4,3]
++// may be inside the dead band, so use the exact 16-bit path in that case.
+ static inline v128_t high16(const short *src,int channels,int channel) {
+-    v128_t a=wasm_v128_load(src), b=wasm_v128_load(src+8);
+-    if (channels==1)
+-        return wasm_i8x16_shuffle(a,b,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31);
+-    v128_t c=wasm_v128_load(src+16), d=wasm_v128_load(src+24);
+-    v128_t lo,hi;
+-    if (channel) {
+-        lo=wasm_i8x16_shuffle(a,b,3,7,11,15,19,23,27,31,0,0,0,0,0,0,0,0);
+-        hi=wasm_i8x16_shuffle(c,d,3,7,11,15,19,23,27,31,0,0,0,0,0,0,0,0);
+-    } else {
+-        lo=wasm_i8x16_shuffle(a,b,1,5,9,13,17,21,25,29,0,0,0,0,0,0,0,0);
+-        hi=wasm_i8x16_shuffle(c,d,1,5,9,13,17,21,25,29,0,0,0,0,0,0,0,0);
+-    }
+-    return wasm_i64x2_shuffle(lo,hi,0,2);
++    v128_t a=channels==2?select8(src,channel):wasm_v128_load(src);
++    v128_t b=channels==2?select8(src+16,channel):wasm_v128_load(src+8);
++    return wasm_i8x16_shuffle(a,b,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31);
+ }
+ 
+ // One instance has a fixed rate. Cache both masks and the entering
+@@ -118,14 +115,10 @@
+ 
+ static int learn(Pattern *p,Mask a,Mask b,unsigned state,int distance,int rate) {
+     int shorts=0;
+-    // Normalize to a positive preceding sample. Only cache misses need
+-    // the actual transition masks. Do not mutate the entry until validated.
+-    Mask left=a^(a<<1),right=b^((b<<1)|(a>>63));
+-    if (!(left|right)) return 0;
+     int prev=-distance,n=pulses,value=symbol;
+     unsigned char ends[2]={0,0};
+     for (int half=0;half<2;half++) {
+-        for (Mask m=half?right:left;m;m&=m-1) {
++        for (Mask m=half?b:a;m;m&=m-1) {
+             int local=__builtin_ctzll(m),pos=64*half+local,dt=pos-prev;
+             if (dt<4 || dt>(rate==44100?14:16) || (n && value!=(dt<=8))) return 0;
+             if (!locked) {
+@@ -172,8 +165,8 @@
+     v128_t hi=wasm_u8x16_min(margin(e,f),margin(g,h));
+     if (wasm_v128_any_true(wasm_u8x16_lt(wasm_u8x16_min(lo,hi),wasm_i8x16_splat(8)))) return 0;
+     Mask x=signs64(a,b,c,d),y=signs64(e,f,g,h);
+-    Mask invert=-(Mask)(polarity<0);
+-    Mask left=x^invert,right=y^invert;
++    Mask left=x^((x<<1)|(polarity<0)),right=y^((y<<1)|(x>>63));
++    if (!(left|right)) return 0;
+     unsigned state=(locked<<10)|(distance<<5)|(pulses?(symbol<<4)|pulses:0);
+     Mask mixed=left^(right*0x9e3779b97f4a7c15ULL);
+     unsigned hash=(unsigned)mixed^(unsigned)(mixed>>32)^state;

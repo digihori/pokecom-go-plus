@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>SHARP S1 BIN round trip</title>
+<pre id="result"></pre>
+<script>
+const result = document.getElementById("result");
+const log = console.log;
+console.log = line => { result.textContent += line + "\n"; log(line); };
+window.onerror = message => { result.textContent += "ERROR " + message; };
+</script>
+<script src="build/js/packages/sharp-s1/kotlin/kotlin-kotlin-stdlib.js"></script>
+<script>const started = performance.now();</script>
+<script src="build/js/packages/sharp-s1/kotlin/sharp-s1.js"></script>
+<script>
+console.log = log;
+result.dataset.elapsedMs = performance.now() - started;
+</script>

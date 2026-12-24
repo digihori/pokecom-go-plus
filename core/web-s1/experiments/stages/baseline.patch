@@ -1,0 +1,131 @@
+--- new.c
++++ new.c
+@@ -102,76 +102,69 @@
+     return wasm_i8x16_shuffle(a,b,1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31);
+ }
+ 
+-// Cache a 64-frame transition only after validating every half cycle.
+-// The rate is fixed per instance. A second bit cannot end in this block:
+-// even the shortest full bit after the first edge takes 16*4 frames.
++// One sample rate per instance. Cache only uniform runs. The full mask
++// and distance to the previous edge must agree, even on hash collisions.
+ typedef struct {
+-    unsigned long long mask;
+-    unsigned state;
+-    unsigned char last, n, value, end;
++    unsigned mask;
++    int distance;
++    unsigned char n, value, pos[8];
+ } Pattern;
+-static Pattern patterns[4096];
++static Pattern patterns[512];
+ 
+-static int learn(Pattern *p,unsigned long long mask,unsigned state,int distance,int rate) {
+-    int prev=-distance,n=pulses,value=symbol,end=0;
+-    for (unsigned long long m=mask;m;m&=m-1) {
+-        int pos=__builtin_ctzll(m), dt=pos-prev;
+-        if (dt<4 || dt>(rate==44100?14:16)) return 0;
+-        if (n && value!=(dt<=8)) return 0;
++static int learn(Pattern *p,unsigned mask,int distance,int rate) {
++    int prev=-distance,n=0,value=0;
++    p->mask=0;
++    for (unsigned m=mask;m;m&=m-1) {
++        int pos=__builtin_ctz(m), dt=pos-prev;
++        // Exact integer bounds from interval() at 44100 and 48000 Hz.
++        if (dt<4 || dt>(rate==44100?14:16) || (n && value!=(dt<=8))) return 0;
+         value=dt<=8;
+-        if (++n==(value?16:8)) {
+-            end=1+pos+64*value;
+-            n=0;
+-        }
++        p->pos[n++]=pos; // minimum spacing 4, hence at most eight
+         prev=pos;
+     }
+-    p->mask=mask;
+-    p->state=state;
++    p->distance=distance;
+     p->n=n;
+     p->value=value;
+-    p->last=prev;
+-    p->end=end;
++    p->mask=mask;
+     return 1;
+ }
+ 
+-static inline int batch(unsigned long long mask,int at,int rate) {
++static inline int batch(unsigned mask,int at,int rate) {
+     int distance=at-edge;
+-    if (distance>16) return 0;
+-    unsigned state=(distance<<5)|(pulses?(symbol<<4)|pulses:0);
+-    unsigned hash=(unsigned)mask ^ ((unsigned)(mask>>32)*2246822519u) ^ state;
+-    Pattern *p=&patterns[(hash*2654435761u)>>20];
+-    if ((p->mask!=mask || p->state!=state) && !learn(p,mask,state,distance,rate)) return 0;
+-    if (!pulses) firstPulse=edge;
+-    if (p->end) {
+-        int code=p->end-1;
+-        bit(code>>6,firstPulse);
+-        firstPulse=at+(code&63);
++    Pattern *p=&patterns[((mask*2654435761u)>>23)^(distance&511)];
++    if ((p->mask!=mask || p->distance!=distance) && !learn(p,mask,distance,rate)) return 0;
++    int value=p->value;
++    if (pulses && symbol!=value) return 0;
++    if (!pulses) {symbol=value;firstPulse=edge;}
++    int goal=value?16:8, total=pulses+p->n;
++    // At most one bit ends here. Preserve the original start of the next bit.
++    if (total>=goal) {
++        int boundary=p->pos[goal-pulses-1];
++        bit(value,firstPulse);
++        firstPulse=at+boundary;
++        total-=goal;
+     }
+-    pulses=p->n;
+-    symbol=p->value;
+-    edge=at+p->last;
++    pulses=total;
++    edge=at+p->pos[p->n-1];
+     return 1;
+ }
+ 
+-static inline int strong64(const short *src,int channels,int channel,int at,int rate) {
++static inline int strong32(const short *src,int channels,int channel,int at,int rate) {
+     v128_t a=high16(src,channels,channel),b=high16(src+16*channels,channels,channel);
+-    v128_t c=high16(src+32*channels,channels,channel),d=high16(src+48*channels,channels,channel);
+     v128_t bias=wasm_i8x16_splat(4);
+-    v128_t lo=wasm_u8x16_min(wasm_i8x16_add(a,bias),wasm_i8x16_add(b,bias));
+-    v128_t hi=wasm_u8x16_min(wasm_i8x16_add(c,bias),wasm_i8x16_add(d,bias));
+-    if (wasm_v128_any_true(wasm_u8x16_lt(wasm_u8x16_min(lo,hi),wasm_i8x16_splat(8)))) return 0;
+-    unsigned long long signs=wasm_i8x16_bitmask(a)|((unsigned)wasm_i8x16_bitmask(b)<<16)
+-        |((unsigned long long)wasm_i8x16_bitmask(c)<<32)|((unsigned long long)wasm_i8x16_bitmask(d)<<48);
+-    unsigned long long changes=signs^((signs<<1)|(polarity<0));
++    v128_t min=wasm_u8x16_min(wasm_i8x16_add(a,bias),wasm_i8x16_add(b,bias));
++    if (wasm_v128_any_true(wasm_u8x16_lt(min,wasm_i8x16_splat(8)))) return 0;
++    unsigned signs=(unsigned)wasm_i8x16_bitmask(a)|((unsigned)wasm_i8x16_bitmask(b)<<16);
++    unsigned changes=signs^((signs<<1)|(polarity<0));
+     if (locked && changes && batch(changes,at,rate)) changes=0;
+     while (changes && !fault) {
+-        int pos=at+__builtin_ctzll(changes);
++        int pos=at+__builtin_ctz(changes);
+         interval(pos,rate);
+         edge=pos;
+         changes&=changes-1;
+     }
+-    polarity=(signs>>63)?-1:1;
+-    lastActive=at+63;
++    polarity=(signs>>31)?-1:1;
++    lastActive=at+31;
+     return 1;
+ }
+ 
+@@ -188,9 +181,9 @@
+                 continue;
+             }
+         }
+-        while (i+64<=n && !fault && polarity && first+i-lastActive<=16 &&
+-               strong64(input+i*channels,channels,channel,first+i,rate))
+-            i+=64;
++        while (i+32<=n && !fault && polarity && first+i-lastActive<=16 &&
++               strong32(input+i*channels,channels,channel,first+i,rate))
++            i+=32;
+         if (fault || i+8>n) break;
+         // If a tone ends in the middle of a slice, the next iteration can
+         // resume quiet skipping. Retain the exact transition near the seam.
