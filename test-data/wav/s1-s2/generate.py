@@ -94,6 +94,8 @@ def payload(case, legacy=False):
     if case['kind'] == 's1bin':
         chars = case['name'].upper().encode()[::-1][:6]
         name = (b'\0' + chars).ljust(7, b'\0') + b'\xf5'
+        if not legacy:
+            name = case['name'].upper().encode()[:7].ljust(7, b'\0')[::-1] + b'\xf5'
         meta = b'\0' * 4 + case['address'].to_bytes(2, 'big') + (len(body) - 1).to_bytes(2, 'big')
         out = bytearray(b'\x67' + name + bytes([checksum(name)]) + meta + bytes([checksum(meta)]))
         full = len(body) // 120 if legacy else (len(body) - 1) // 120
@@ -156,7 +158,7 @@ def verify(vectors):
             pcm = signal(data + trailer)
             assert saved[prefix + 'PcmSamples'] == len(pcm), saved['id']
             assert saved[prefix + 'PcmSha256'] == hashlib.sha256(pcm).hexdigest(), saved['id']
-    print(f"Verified {len(expected_cases)} synthetic vectors; legacy binary tail differences: {', '.join(differences)}")
+    print(f"Verified {len(expected_cases)} synthetic vectors; legacy binary differences: {', '.join(differences)}")
 
 
 def main():

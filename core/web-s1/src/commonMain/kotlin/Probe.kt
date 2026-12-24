@@ -14,7 +14,7 @@ fun main() {
         val bin = S1BinaryCodec.decode(restored.rawBytes).verified()
         val bytes = bin.body.copyBytes()
         check(bytes.contentEquals(input))
-        check(bin.filename == (if (size == 256) "BINTES" else "S1TEST") && bin.startAddress == start && bin.endAddress == start + size - 1)
+        check(bin.filename == (if (size == 256) "BINTEST" else "S1TEST") && bin.startAddress == start && bin.endAddress == start + size - 1)
         println("$size ${signal.samples.size} ${bin.filename} ${bin.startAddress} ${bin.endAddress} ${bytes.toHexString()}")
     }
 }

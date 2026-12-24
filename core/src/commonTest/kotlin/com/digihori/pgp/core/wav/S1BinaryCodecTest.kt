@@ -8,13 +8,30 @@ class S1BinaryCodecTest {
             LogicalByteSequence(ByteArray(length) { (it * 37 + 18).toByte() }))).value
     private fun decode(raw: ByteArray) = S1BinaryCodec.decode(RawTransferByteSequence(raw))
 
+    @Test fun nameUsesSevenReversedBytesLikeBasic() {
+        for (length in 0..7) {
+            val name = "ABCDEFG".take(length)
+            val raw = assertIs<CodecResult.Success<S1BinaryEncoding>>(S1BinaryCodec.encode(
+                name, 0, LogicalByteSequence(byteArrayOf(1)))).value.rawBytes.copyBytes()
+            assertContentEquals(ByteArray(7 - length) + name.reversed().encodeToByteArray() + 0xf5.toByte(), raw.copyOfRange(1, 9))
+            assertEquals(name, assertIs<CodecResult.Success<S1BinaryDecoding>>(decode(raw)).value.filename)
+            if (length == 3) {
+                // Rearranging zeros preserves this header checksum.
+                byteArrayOf(0, 67, 66, 65, 0, 0, 0).copyInto(raw, 1)
+                assertEquals(name, assertIs<CodecResult.Success<S1BinaryDecoding>>(decode(raw)).value.filename)
+                byteArrayOf(0, 67, 0, 66, 65, 0, 0).copyInto(raw, 1)
+                assertEquals(CodecDiagnosticCode.INVALID_HEADER, assertIs<CodecResult.Failure>(decode(raw)).diagnostics.single().code)
+            }
+        }
+    }
+
     @Test fun coversChunkBoundariesAndFullAddressSpace() {
         for (length in listOf(1, 119, 120, 121, 239, 240, 241, 4112, 65536)) {
             val encoded = encode(length, if (length == 65536) 0 else 0x4000)
             val decoded = assertIs<CodecResult.Success<S1BinaryDecoding>>(decode(encoded.rawBytes.copyBytes())).value
             assertEquals(length, decoded.body.size)
             assertContentEquals(ByteArray(length) { (it * 37 + 18).toByte() }, decoded.body.copyBytes())
-            assertEquals("AB12 C", decoded.filename)
+            assertEquals("AB12 CX", decoded.filename)
             assertEquals(19 + length + (length - 1) / 120 + 3, decoded.consumedRawBytes)
             assertEquals((length + 119) / 120, decoded.bodyMappings.size)
             if (length == 65536) assertEquals(65535, decoded.endAddress)

@@ -7,10 +7,10 @@ public object S1BinaryCodec {
             return failure(CodecStage.TRANSFER_ENCODE, CodecDiagnosticCode.INVALID_ARGUMENT,
                 "S1 binary requires a nonempty body within the 16-bit address space")
         }
-        val name = filename.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it == ' ' }.take(6)
+        val name = filename.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' || it == ' ' }.take(7)
         val raw = ByteArray(19 + body.size + (body.size - 1) / 120 + 3)
         raw[0] = 0x67
-        name.reversed().forEachIndexed { i, c -> raw[i + 2] = c.code.toByte() }
+        name.padEnd(7, '\u0000').reversed().forEachIndexed { i, c -> raw[i + 1] = c.code.toByte() }
         raw[8] = 0xf5.toByte()
         raw[9] = checksum(raw, 1, 8).toByte()
         raw[14] = (startAddress ushr 8).toByte()
@@ -50,21 +50,27 @@ public object S1BinaryCodec {
             failure(CodecStage.TRANSFER_DECODE, code, message, offset, length)
         if (raw.size < 19) return fail(CodecDiagnosticCode.TRUNCATED_INPUT, "S1 binary header is truncated", 0, raw.size)
         if (raw[0] != 0x67.toByte()) return fail(CodecDiagnosticCode.UNSUPPORTED_FORMAT, "Expected S1 binary type 67", 0)
-        if (raw[1] != 0.toByte() || raw[8] != 0xf5.toByte())
-            return fail(CodecDiagnosticCode.INVALID_HEADER, "S1 binary filename markers are invalid", 1, 8)
+        if (raw[8] != 0xf5.toByte())
+            return fail(CodecDiagnosticCode.INVALID_HEADER, "S1 binary filename terminator is missing", 8, 1)
         for ((start, count) in listOf(1 to 8, 10 to 8)) {
             checkSum(raw, start, count, start + count)?.let { return it }
         }
         // The first four metadata bytes are machine-supplied. Their checksum is required,
         // but the encoder's default zeros are not a restriction on real CSAVE M recordings.
-        var padding = false
-        for (i in 2..7) {
-            val c = raw[i].toInt() and 255
-            if (c == 0) padding = true
-            else if (padding || !(c in 65..90 || c in 48..57 || c == 32))
-                return fail(CodecDiagnosticCode.INVALID_HEADER, "S1 binary filename contains invalid characters or padding", i)
+        // Older encoders wrote 00 + reversed name + trailing zeros.
+        // Accept that layout only when the nonzero bytes form one run starting at offset 2.
+        var first = 1
+        while (first < 8 && raw[first] == 0.toByte()) first++
+        var end = 8
+        if (first == 2) while (end > first && raw[end - 1] == 0.toByte()) end--
+        val name = buildString {
+            for (i in end - 1 downTo first) {
+                val c = (raw[i].toInt() and 255).toChar()
+                if (!(c in 'A'..'Z' || c in '0'..'9' || c == ' '))
+                    return fail(CodecDiagnosticCode.INVALID_HEADER, "S1 binary filename contains invalid characters or padding", i)
+                append(c)
+            }
         }
-        val name = raw.copyOfRange(2, 8).takeWhile { it != 0.toByte() }.reversed().map { (it.toInt() and 255).toChar() }.joinToString("")
         val address = (raw[14].toInt() and 255) * 256 + (raw[15].toInt() and 255)
         val length = (raw[16].toInt() and 255) * 256 + (raw[17].toInt() and 255) + 1
         if (address.toLong() + length > 65536) return fail(CodecDiagnosticCode.INVALID_HEADER,

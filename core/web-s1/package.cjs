@@ -30,7 +30,7 @@ for (const path of ['kotlin-kotlin-stdlib.js', 'sharp-s1.js']) {
   add(path, js)
 }
 const engine = context['sharp-s1']
-const version = {api:'0.1', vendor:'sharp', version:direct?'s3-bin-1':'s3-bin-1-portable', sourceCommit:git('rev-parse','HEAD'),
+const version = {api:'0.1', vendor:'sharp', version:direct?'s3-bin-2':'s3-bin-2-portable', sourceCommit:git('rev-parse','HEAD'),
   dirty:Boolean(git('status','--porcelain'))}
 const capabilities = []
 const pcm = {sampleRates:[8000], bits:[8], channels:[1]}

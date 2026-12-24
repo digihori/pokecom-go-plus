@@ -74,7 +74,10 @@ class S1SignalVectorTest {
             assertContentEquals(logical, assertIs<CodecResult.Success<S1BinaryDecoding>>(
                 S1BinaryCodec.decode(RawTransferByteSequence(expected))).value.body.copyBytes())
             val legacy = bytes("referenceRawHex")
-            if (!legacy.contentEquals(expected)) assertEquals(
+            if (legacy.copyOfRange(19, legacy.size).contentEquals(expected.copyOfRange(19, expected.size))) {
+                assertEquals(case.getValue("name").jsonPrimitive.content, assertIs<CodecResult.Success<S1BinaryDecoding>>(
+                    S1BinaryCodec.decode(RawTransferByteSequence(legacy))).value.filename)
+            } else assertEquals(
                 if (logical.size % 120 == 0) CodecDiagnosticCode.MISSING_TERMINATOR else CodecDiagnosticCode.CHECKSUM_MISMATCH,
                 assertIs<CodecResult.Failure>(S1BinaryCodec.decode(RawTransferByteSequence(legacy))).diagnostics.single().code)
         }

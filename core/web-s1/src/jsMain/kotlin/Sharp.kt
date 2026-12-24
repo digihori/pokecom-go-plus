@@ -39,6 +39,7 @@ fun encodeBin(model: String, name: String, startAddress: Int, bytes: ByteArray):
             .verified().wav.bytes.copyBytes()
     }
     requireS1Bin(model)
+    require(name.length <= 7) { "INVALID_NAME" }
     val raw = S1BinaryCodec.encode(name, startAddress, LogicalByteSequence(bytes)).verified().rawBytes
     val signal = S1SignalEncoder.encode(raw).verified()
     return PcmWavWriter.write8BitMono(signal.sampleRate, signal.samples).verified().bytes.copyBytes()
